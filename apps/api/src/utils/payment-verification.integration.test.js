@@ -49,12 +49,12 @@ test('manual verification commits separate immutable payment records and support
     const signedBefore = await QuotationContract.findOne({ where: { quotationId: row.id }, logging: false });
     const original = Buffer.from(signedBefore.clientPdf);
     const result = await request(path, { ...body, source: 'hitpay', status: 'paid', verifiedBy: { name: 'Spoofed' } });
-    assert.equal(result.status, 201); assert.equal(result.body.paymentStatus, 'paid'); assert.equal(result.body.replayed, false);
+    assert.equal(result.status, 201); assert.equal(result.body.paymentStatus, 'partial'); assert.equal(result.body.replayed, false);
     assert.equal(result.body.payment.source, 'manual'); assert.equal(result.body.payment.verifiedBy.name, user.name); assert.equal(result.body.payment.amount, 1699.5);
     assert.equal(result.body.payment.paymentDate, body.paymentDate); assert.equal(result.body.payment.referenceNumber, body.referenceNumber); assert.equal(result.body.payment.paymentMethod, body.paymentMethod);
     await row.reload({ logging: false }); assert.equal(row.paymentState.status, 'paid'); assert.equal(row.paymentState.documentHash, version);
     assert.equal(row.contractState.status, 'pending_admin_confirmation');
-    const serialized = await request(`/${row.id}`); assert.equal(serialized.status, 200); assert.equal(serialized.body.quotation.paymentStatus, 'paid');
+    const serialized = await request(`/${row.id}`); assert.equal(serialized.status, 200); assert.equal(serialized.body.quotation.paymentStatus, 'partial');
     const repeated = await request(path, body); assert.equal(repeated.status, 200); assert.equal(repeated.body.replayed, true); assert.equal(repeated.body.payment.id, result.body.payment.id);
     const sameReference = await request(path, { ...body, idempotencyKey: crypto.randomUUID() }); assert.equal(sameReference.status, 200); assert.equal(sameReference.body.payment.id, result.body.payment.id);
     assert.equal((await request(path, { ...body, amount: 2000 })).status, 409);
@@ -67,7 +67,7 @@ test('manual verification commits separate immutable payment records and support
     const parallel = await Promise.all([request(path, different), request(path, different)]);
     assert.deepEqual(parallel.map(value => value.status).sort(), [200, 201]);
     assert.equal(parallel[0].body.payment.id, parallel[1].body.payment.id);
-    const listed = await request(`/${row.id}/payments`); assert.equal(listed.body.payments.length, 2); assert.equal(listed.body.paymentStatus, 'paid');
+    const listed = await request(`/${row.id}/payments`); assert.equal(listed.body.payments.length, 2); assert.equal(listed.body.paymentStatus, 'partial');
     await row.reload({ logging: false }); assert.equal(row.paymentState.totalVerifiedAmount, 1749.5);
     // A failed cache write rolls back the payment insert instead of exposing Paid.
     const rollbackRow = await create();

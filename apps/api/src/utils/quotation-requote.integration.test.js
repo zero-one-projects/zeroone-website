@@ -41,6 +41,7 @@ test('requote revokes the old link, requires a saved revision, and issues a dist
     failNotification = false;
     const requote = await request(`/quotations/${oldToken}/respond`, 'POST', submission);
     assert.equal(requote.status, 200); assert.equal(requote.body.quotation.clientResponse.action, 'requote');
+    assert.equal(requote.body.quotation.revisionRequestsRemaining, 1);
     await row.reload(); assert.equal(row.shareToken, null);
     assert.equal(jobs.length, 1); assert.equal(jobs[0].payload.action, 'requote');
     assert.equal(await QuotationResponseHistory.count({ where: { quotationId: row.id } }), 1);
@@ -75,6 +76,44 @@ test('requote revokes the old link, requires a saved revision, and issues a dist
     assert.equal(newPage.status, 200); assert.equal(newPage.body.quotation.document.title, revised.title);
     assert.equal(newPage.body.quotation.clientResponse.current, false);
     assert.equal((await request(`/admin/quotations/${row.id}/share`, 'POST', {}, true)).body.quotation.sharePath, shared.body.quotation.sharePath);
+    assert.equal(newPage.body.quotation.revisionRequestsRemaining, 1);
+
+    const secondToken = row.shareToken;
+    const secondId = crypto.randomUUID();
+    await QuotationVerification.create({ id: secondId, quotationId: row.id, email: document.clientEmail, action: 'requote', documentHash: documentHash(row.document), codeHash: codeHash(secondId, '123456'), expiresAt: new Date(Date.now() + 600000) });
+    const secondSubmission = { ...submission, challengeId: secondId, note: 'Please also add delivery.' };
+    const concurrent = await Promise.all([request(`/quotations/${secondToken}/respond`, 'POST', secondSubmission), request(`/quotations/${secondToken}/respond`, 'POST', secondSubmission)]);
+    assert.deepEqual(concurrent.map(result => result.status).sort(), [200, 404]);
+    assert.equal(concurrent.find(result => result.status === 200).body.quotation.revisionRequestsRemaining, 0);
+    assert.equal(await QuotationResponseHistory.count({ where: { quotationId: row.id } }), 2);
+
+    const finalSave = await request(`/admin/quotations/${row.id}`, 'PUT', { document: { ...row.document, title: 'Final revised quotation with delivery' } }, true);
+    assert.equal(finalSave.status, 200);
+    assert.equal((await request(`/admin/quotations/${row.id}/share`, 'POST', {}, true)).status, 200);
+    await row.reload();
+    const finalPage = await request(`/quotations/${row.shareToken}`);
+    assert.equal(finalPage.body.quotation.revisionRequestsUsed, 2);
+    assert.equal(finalPage.body.quotation.revisionRequestsRemaining, 0);
+    const jobsBeforeLimit = jobs.length;
+    const blockedCode = await request(`/quotations/${row.shareToken}/verification`, 'POST', { email: document.clientEmail, action: 'requote', documentVersion: documentHash(row.document) });
+    assert.equal(blockedCode.status, 409);
+    assert.match(blockedCode.body.message, /two revision requests/);
+    // A valid code obtained before the limit cannot bypass the submission check.
+    const thirdId = crypto.randomUUID();
+    await QuotationVerification.create({ id: thirdId, quotationId: row.id, email: document.clientEmail, action: 'requote', documentHash: documentHash(row.document), codeHash: codeHash(thirdId, '123456'), expiresAt: new Date(Date.now() + 600000) });
+    const blocked = await request(`/quotations/${row.shareToken}/respond`, 'POST', { ...submission, challengeId: thirdId });
+    assert.equal(blocked.status, 409);
+    assert.equal(jobs.length, jobsBeforeLimit);
+    assert.equal(await QuotationResponseHistory.count({ where: { quotationId: row.id } }), 2);
+    assert.equal((await QuotationVerification.findByPk(thirdId)).consumedAt, null);
+
+    const acceptId = crypto.randomUUID();
+    const acceptance = await QuotationVerification.create({ id: acceptId, quotationId: row.id, email: document.clientEmail, action: 'accept', documentHash: documentHash(row.document), codeHash: codeHash(acceptId, '123456'), expiresAt: new Date(Date.now() + 600000) });
+    const verificationProof = require('./quotation-signature').createAcceptanceProof(acceptance, require('./quotation-contract').quotationContract(row.document));
+    const accepted = await request(`/quotations/${row.shareToken}/respond`, 'POST', { challengeId: acceptId, action: 'accept', name: 'Test Client', verificationProof });
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.body.quotation.clientResponse.action, 'accept');
+    assert.equal(accepted.body.quotation.revisionRequestsRemaining, 0);
   } finally {
     if (ids.length) {
       await QuotationResponseHistory.destroy({ where: { quotationId: ids } });

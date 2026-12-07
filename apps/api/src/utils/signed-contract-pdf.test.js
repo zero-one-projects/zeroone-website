@@ -90,17 +90,22 @@ test('POS signed PDFs render client-specific pricing rows from each approved quo
   const captured = [];
   PDFDocument.prototype.text = function (value, ...args) { captured.push(String(value)); return original.call(this, value, ...args); };
   try {
-    for (const setupPrice of [30000, 38000]) {
+    for (const [setupPrice, featurePrice] of [[30000, 0], [38000, 4000], [0, 35000]]) {
       captured.length = 0;
-      const document = { ...record.document, quoteType: 'pos', currency: 'PHP', billingPeriod: 'monthly', total: setupPrice + 2500, hasRecurring: true, recurringTotal: 1200, items: [
-        { description: 'POS setup', chargeType: 'setup', quantity: 1, unitPrice: setupPrice },
+      const document = { ...record.document, quoteType: 'pos', currency: 'PHP', billingPeriod: 'monthly', total: setupPrice + featurePrice + 2500, hasRecurring: true, recurringTotal: 1200, businessTerms: require('../../../web/src/utils/businessModels.mjs').defaultBusinessTerms('pos'), items: [
+        { description: 'Setup fee', chargeType: 'setup', quantity: 1, unitPrice: setupPrice },
         { description: 'Extra feature', chargeType: 'addon', quantity: 1, unitPrice: 2500 },
         { description: 'Monthly plan', chargeType: 'recurring', quantity: 1, unitPrice: 1200 }
-      ], contractDetails: { billingCommencement: 'Upon official Go-Live', minimumPeriod: 'Agreed period' } };
+      ], projectFeatures: [{ id: 'dashboard', category: 'Admin Dashboard', title: 'Reports', status: 'included', price: featurePrice }],
+      contractDetails: { billingCommencement: 'Upon official Go-Live', minimumPeriod: 'Agreed period' } };
       const pdf = await ReadPdf.load(await renderSignedContractPdf({ ...record, document }));
       assert(pdf.getPageCount() > 0);
-      assert(captured.includes('One-Time Setup & Implementation Fee'));
-      assert(captured.includes(`PHP ${setupPrice.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`));
+      const setupRow = captured.indexOf('One-Time Setup & Implementation Fee');
+      assert(setupRow >= 0);
+      assert.equal(captured[setupRow + 1], `PHP ${(setupPrice + featurePrice).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`);
+      const payment = `One-time payment: PHP ${document.total.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
+      assert.equal(captured.filter(value => value === payment).length, 1);
+      assert(!captured.some(value => value.startsWith('Setup fee (one-time):')));
       assert(captured.includes('PHP 1,200.00'));
       assert(captured.includes('Extra feature — PHP 2,500.00'));
       assert(captured.includes('Upon official Go-Live'));
@@ -145,5 +150,34 @@ test('POS acceptance review uses the uploaded page size, matching body text and 
     assert.equal(captured.find(entry => entry.value === policy.title.toUpperCase()).size, typography.titleSize);
     assert(captured.some(entry => entry.value === 'Agreement status: Pending Admin Confirmation.'));
     assert.equal((await ReadPdf.load(bytes)).getPageCount(), 1);
+  } finally { PDFDocument.prototype.text = original; }
+});
+
+
+test('POS review keeps agreed terms on the same page format as the uploaded contract', async () => {
+  const { PDFDocument: ReadPdf } = require('pdf-lib');
+  const PDFDocument = require('pdfkit');
+  const { acceptancePolicy } = require('./contract-acceptance');
+  const { typography } = require('./contract-pdf-typography');
+  const { defaultBusinessTerms } = require('../../../web/src/utils/businessModels.mjs');
+  const { renderContractReviewPdf } = require('./signed-contract-pdf');
+  const source = await ReadPdf.create();
+  source.addPage([612, 792]);
+  const bytes = Buffer.from(await source.save());
+  const document = { ...record.document, quoteType: 'pos', currency: 'PHP', total: 35000,
+    businessTerms: defaultBusinessTerms('pos'), acceptancePolicy };
+  const original = PDFDocument.prototype.text;
+  const captured = [];
+  PDFDocument.prototype.text = function (value, ...args) {
+    captured.push({ value: String(value), size: this._fontSize });
+    return original.call(this, value, ...args);
+  };
+  try {
+    const reviewed = await ReadPdf.load(await renderContractReviewPdf({ bytes, document, reference: record.reference }));
+    assert.equal(reviewed.getPageCount(), 3);
+    for (const page of reviewed.getPages()) assert.deepEqual(page.getSize(), { width: 612, height: 792 });
+    assert.equal(captured.find(entry => entry.value === 'BUSINESS MODEL & AGREED TERMS').size, typography.headingSize);
+    assert.equal(captured.find(entry => entry.value === 'One-time payment: PHP 35,000.00').size, typography.bodySize);
+    assert.equal(captured.filter(entry => entry.value.startsWith('Contact number:')).length, 2);
   } finally { PDFDocument.prototype.text = original; }
 });

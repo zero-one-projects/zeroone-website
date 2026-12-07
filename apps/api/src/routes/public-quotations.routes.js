@@ -2,12 +2,14 @@ const express = require('express');
 const crypto = require('crypto');
 const { Quotation, QuotationVerification, QuotationNotification, QuotationResponseHistory } = require('../models');
 const { recordResponse } = require('../utils/quotation-history');
+const { revisionPolicy, revisionLimitMessage } = require('../utils/quotation-revisions');
 const { queueNotificationDelivery } = require('../utils/quotation-notifications');
 const { sequelize } = require('../config/database');
 const { documentHash, codeHash } = require('../utils/quotation-response');
 const { sendQuotationCode } = require('../utils/quotation-verification-mail');
 const { quotationExpired, quotationExpiresAt } = require('../utils/quotation-sharing');
 const { serializeQuotation } = require('../utils/serialize-quotation');
+const { findPendingPaymentProof } = require('../utils/payment-proof');
 const { quotationContract } = require('../utils/quotation-contract');
 const { consentText, normalizeSignature, createAcceptanceProof, verifyAcceptanceProof, createSigningSession, verifySigningSession } = require('../utils/quotation-signature');
 const { clientQuotationUrl } = require('../utils/quotation-client-email');
@@ -55,6 +57,7 @@ router.post('/:token/verification', async (req, res, next) => {
     const row = await Quotation.findOne({ where: { shareToken: req.params.token }, logging: false });
     if (!row) return res.status(404).json({ message: 'Quotation link not found.' });
     if (quotationExpired(row.document)) return res.status(410).json({ message: 'This quotation has expired.' });
+    if (action === 'requote' && !(await revisionPolicy(QuotationResponseHistory, row)).revisionRequestsRemaining) return res.status(409).json({ message: revisionLimitMessage });
     if (action === 'accept') require('../utils/contract-autofill').assertContractReady(row.document);
     const version = documentHash(row.document);
     if (req.body.documentVersion !== version) return res.status(409).json({ message: 'This quotation has changed. Refresh and review it before responding.' });
@@ -117,6 +120,8 @@ router.post('/:token/respond', async (req, res, next) => {
       if (!row) return { status: 404, message: 'Quotation link not found.' };
       if (quotationExpired(row.document)) return { status: 410, message: 'This quotation has expired.' };
       if (row.document.clientFlow === 'quotation_only' && signature) return { status: 400, message: 'Contract signing is not included with this quotation.' };
+      // The quotation lock serializes submissions across all document versions and share links.
+      if (action === 'requote' && !(await revisionPolicy(QuotationResponseHistory, row, transaction)).revisionRequestsRemaining) return { status: 409, message: revisionLimitMessage };
       const challenge = await QuotationVerification.findByPk(challengeId, { transaction, logging: false, lock: transaction.LOCK.UPDATE });
       if (!challenge || challenge.quotationId !== row.id || challenge.action !== action || challenge.consumedAt || new Date(challenge.expiresAt).getTime() <= Date.now() || (action === 'requote' && challenge.attempts >= 5)) return { status: 400, message: 'This verification code is invalid or expired. Request a new code.' };
       if (action === 'accept') {
@@ -158,7 +163,7 @@ router.post('/:token/respond', async (req, res, next) => {
         respondedAt: response.respondedAt, signedAt: response.signature?.signedAt, clientFlow: row.document.clientFlow, signaturePending: !signature && row.document.clientFlow !== 'quotation_only',
         validUntil: row.document.validUntil, clientUrl: clientQuotationUrl(row.shareToken, row.document.clientFlow), ...(signature ? { signedContract: { reference: serializeQuotation(row).reference, document: response.document, signature: response.signature, ...(contractRecord ? { recordId: contractRecord.id, copy: contractRecord.finalPdf ? 'final' : 'client' } : {}) } } : {})
       } }, { transaction, logging: false });
-      return { status: 200, quotation: serializeQuotation(row), ...(action === 'accept' && !signature && row.document.clientFlow !== 'quotation_only' ? { signingSession: openPageSession(row, challenge) } : {}), notifyTeam: true };
+      return { status: 200, quotation: { ...serializeQuotation(row), ...await revisionPolicy(QuotationResponseHistory, row, transaction) }, ...(action === 'accept' && !signature && row.document.clientFlow !== 'quotation_only' ? { signingSession: openPageSession(row, challenge) } : {}), notifyTeam: true };
     });
     if (result.notifyTeam) queueNotificationDelivery();
     return res.status(result.status).json(result.quotation ? { quotation: result.quotation, ...(result.signingSession ? { signingSession: result.signingSession } : {}) } : { message: result.message });
@@ -248,7 +253,9 @@ router.get('/:token', async (req, res, next) => {
     const row = await Quotation.findOne({ where: { shareToken: req.params.token }, logging: false });
     if (!row) return res.status(404).json({ message: 'This quotation link is unavailable or has been revoked.' });
     if (quotationExpired(row.document)) return res.status(410).json({ message: 'This quotation has expired. Please contact Zero One for an updated quotation.' });
-    return res.json({ quotation: serializeQuotation(row), expiresAt: quotationExpiresAt(row.document.validUntil) });
+    const quotation = serializeQuotation(row);
+    const paymentProofPending = signedCurrent(row) && Boolean(await findPendingPaymentProof(row.id, quotation.documentVersion));
+    return res.json({ quotation: { ...quotation, ...await revisionPolicy(QuotationResponseHistory, row), paymentProofPending }, expiresAt: quotationExpiresAt(row.document.validUntil) });
   } catch (error) { return next(error); }
 });
 

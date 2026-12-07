@@ -7,7 +7,8 @@ function ConfirmModal({
   message,
   onCancel,
   onConfirm,
-  title
+  title,
+  portalTarget
 }) {
   if (!isOpen) {
     return null;
@@ -16,7 +17,7 @@ function ConfirmModal({
   return createPortal(
     <div className="fixed inset-0 z-[200] grid place-items-center bg-slate-950/55 px-4 backdrop-blur-sm">
       <section
-        className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 text-slate-950 shadow-2xl shadow-slate-950/30"
+        className="confirm-modal w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 text-slate-950 shadow-2xl shadow-slate-950/30"
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-modal-title"
@@ -43,7 +44,7 @@ function ConfirmModal({
         </div>
       </section>
     </div>,
-    document.body
+    portalTarget || document.body
   );
 }
 

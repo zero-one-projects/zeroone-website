@@ -2,6 +2,8 @@
 
 This repository contains the ZeroOne frontend and backend apps in one npm-workspaces monorepo.
 
+Use Node.js 22.14 or newer for the API. The editor and API share native ES module helpers for project scope and milestone calculations; Docker uses Node.js 22.
+
 ## Structure
 
 ```text
@@ -62,7 +64,70 @@ MS_RECIPIENT_EMAIL=info@zerooneitinc.com
 The Microsoft Entra app registration must have Microsoft Graph `Mail.Send` application permission with admin consent. The sender mailbox in `MS_SENDER_EMAIL` must exist in your Microsoft 365 tenant.
 The Microsoft client secret value does not include its expiration date, so enter the expiration date manually in the admin Mail Config screen.
 
+## Quotation business models
+
+The Quotation List includes reference/client/project search, a status filter, colored badges,
+and preview, edit/review, PDF, and More actions. More contains the existing copy-link and
+OTP-protected deletion actions; checkbox selection still supports bulk deletion. The status
+filter runs on the API before pagination, using the same Draft, Shared, Accepted, Requote,
+Changed and Expired classification as the UI. Shared means a saved client link is available;
+no email delivery, client view or rejection is inferred. Preview and PDF actions open the saved
+quotation in an isolated print window and retain the existing browser Print / Save PDF flow.
+
+
+Quotation creation uses five steps: Project Details, Scope & Features, Pricing & Billing,
+Terms & Contract, and Review & Generate. Back/Next and the step list preserve the current
+draft. Next validates the current panel; saving validates every step and opens the panel
+containing a missing field. A live summary and model rules remain alongside the editor.
+The quotation preview, saving, client links and PDF actions are available in Review & Generate.
+Recent quotations are under a collapsible sidebar section; the full Quotation List remains
+available. Mobile screens use a compact horizontal step list.
+
+
+The quotation editor keeps the existing ZeroOne styling and offers Custom Development,
+Subscription-Based Solutions (Ready-Made or Custom Subscription), and Hybrid Solutions.
+Ready-made solutions include Cloud-Based POS and Sync Court. Custom Development defaults
+to editable 30/50/20 milestones, client ownership subject to the agreement, and three months
+of free warranty/support after official Go-Live. Further maintenance is optional and separately
+charged. Both subscription subtypes retain ZeroOne software ownership; custom subscriptions
+use setup/development plus monthly recurring fees starting after official Go-Live. Hybrid
+uses client ownership, a one-time development/purchase fee, and separate monthly maintenance.
+
+New quotations automatically snapshot ownership, payment structure and recurring billing rules
+from the selected model in `document.businessTerms`. These model rules are read-only in the
+editor and enforced by the API, including when terms are omitted or stale ownership text is
+submitted. Support and warranty details remain editable. Hybrid recurring charges use
+**Maintenance Fee**; ZeroOne-owned subscriptions use **Subscription Fee**. These client-specific clauses govern those subjects where a
+general template differs. They appear in quotation previews, contract reviews, signed PDFs and
+uploaded-PDF appendices. Contracts has a separate Hybrid template; existing custom subscription,
+POS and Sync Court template keys are retained. If no custom subscription or Sync Court text
+is configured, a starter agreement is loaded for new quotations. Uploaded PDFs and saved
+client overrides remain available. Review the client-specific terms before sharing.
+
+All models support included/optional feature scope, item scope sections, hardware and additional
+services. Only selected optional features increase one-time charges. Recurring charges and their
+tax remain separate from the one-time total and signing payment amount. Hybrid monthly billing
+uses the signed maintenance lines only. Client Records distinguishes Custom Subscription from
+Hybrid. Existing saved/signed quotations keep their original terms; there is no bulk conversion
+or new schema migration.
+
+Validation: `node --test apps/api/src/utils/business-models.test.js`; set
+`RUN_BUSINESS_MODEL_DB_TESTS=true` to run
+`node --test apps/api/src/utils/business-models.integration.test.js`. The database test creates
+and removes temporary records and mocks outbound notification jobs. Frontend coverage is in
+`apps/web/src/components/BusinessModels.test.js` and the existing quotation/contract tests.
+
 ## Client Quotation Responses
+
+Custom Development now defaults to the full acceptance/signature flow and **30% upfront / 50% development milestone / 20% go-live** installments. Administrators can edit names, descriptions and percentages; all three must total exactly 100% to save. Installments allocate the final project cost after discount and tax using cumulative cent rounding, and never add charges. The upfront milestone controls the payment instruction amount after signing. Existing documents without milestones keep their old payment terms; an unsigned legacy draft can explicitly enable the new schedule.
+
+**Features & Scope of Work** is separate from pricing. Features have categories, titles, descriptions, ordering, and Included or Optional Add-On status. Included features are covered by the base project price. Optional add-ons affect the total only when marked agreed; those prices appear automatically in the pricing summary and must not be entered a second time as line items. Unselected options are clearly excluded from the total and deliverables. The quotation, contract review, print layout, and signed/final PDF retain the final scope, timeline, pricing and milestones. Uploaded project PDFs receive the same project appendix; the appendix governs installment percentages where a general template differs.
+
+New full Custom Development agreements save an immutable client-signed PDF and a separate finalized PDF on authorized admin confirmation, reusing the existing contract ledger. Confirmation and payment verification remain separate. Payment verification requires selecting a milestone; immutable payment records retain its ID, name, percentage and amount in the existing agreement JSON. Partial payments, remaining balances and per-milestone statuses are shown. Development readiness requires both admin confirmation and full verification of the upfront milestone. Signing and receipt uploads do not verify payments. Signed agreements are locked; changed scope or pricing requires a separate quotation/addendum. No new schema migration is needed if the existing contract and payment tables are installed.
+
+Validation: `node --test apps/api/src/utils/custom-development.test.js`; `RUN_CUSTOM_DEVELOPMENT_DB_TESTS=true node --test apps/api/src/utils/custom-development.integration.test.js`. The integration test cleans up temporary records and mocks outbound notification jobs.
+
+Clients can submit at most **two revision requests per quotation**, across all saved versions and replacement links. Only successfully recorded requests count. The client page shows the remaining allowance and disables revision requests once both are used; acceptance remains available. The API enforces the limit before issuing revision codes and again inside the locked response transaction. Existing response history (including the last pre-history response) supplies the count, so no schema migration is required. Test with `RUN_QUOTATION_REQUOTE_DB_TESTS=true node --test apps/api/src/utils/quotation-requote.integration.test.js`; temporary records are cleaned up and notification jobs are mocked.
 
 Quotation types include **One-time payment**, **Custom subscription**, **Cloud-Based POS System**, and **Sync Court Subscription**. Sync Court has separate setup and recurring subscription line items, monthly/yearly pricing, its own contract template/PDF in Contracts, subscription agreement titles, and the existing verified acceptance/signing/payment flow. It uses the same setup/add-on/recurring-charge options and 100% initial one-time payment default as POS. The initial setup row remains editable; enabling the monthly Go-Live option adds the base subscription row, with additional charges appearing only when entered. Sync Court contract text and payment terms stay blank until its own agreement is uploaded or configured in Contracts; POS contract terms are not copied. Configure the agreement before using the signing flow. No prices are assumed. Signed monthly Sync Court quotations are eligible for Billing, and their clients appear under subscription client records. No schema migration is needed for the new quotation type.
 
@@ -74,11 +139,11 @@ The quotation editor supports one-time charges, setup fees, requested feature ad
 
 Accepted quotations also queue a separate receipt to the verified client email. The receipt includes a **Review & Sign Contract** link that opens the saved agreement and email-verification flow directly. `CLIENT_WEB_URL` controls the trusted website origin used in email links (defaults to `http://localhost:3000` in development and `https://zerooneitinc.com` in production). The link respects quotation validity and revocation; it contains no signing proof and does not bypass verification. Client and internal notifications are separate queue jobs so retries do not resend an already completed notification to the other audience.
 
-Acceptance uses **email code → explicit quotation acceptance → signing-choice popup → contract signature → payment step**. Choosing **Sign Later** or closing a popup preserves acceptance and the verified signing session in the current tab's `sessionStorage`; refreshing that tab also restores it. The session is bound to the verified email, quotation version, frozen terms, and share link, and expires with the quotation. The ten-minute OTP itself remains single-use. A new tab without that session verifies the accepting email again. Signing opens the complete formatted contract in an isolated preview, then accepts a drawn or typed signature with explicit consent. The standard one-time agreement uses the 20/70/10 payment schedule.
+Acceptance uses **email code → explicit quotation acceptance → signing-choice popup → contract signature → payment step**. Choosing **Sign Later** or closing a popup preserves acceptance and the verified signing session in the current tab's `sessionStorage`; refreshing that tab also restores it. The session is bound to the verified email, quotation version, frozen terms, and share link, and expires with the quotation. The ten-minute OTP itself remains single-use. A new tab without that session verifies the accepting email again. Signing opens the complete formatted contract in an isolated preview, then accepts a drawn or typed signature with explicit consent. New Custom Development quotations use editable 30/50/20 installments; previously saved or signed documents keep their recorded terms.
 
 Signing preserves the original acceptance timestamp and terms, updates response history, and atomically queues separate email jobs for the verified client and the billing/sales teams. Each receives a server-generated signed PDF attachment built from the frozen document and recorded signature. Failed email delivery retries without undoing signing or resending a completed job to the other audience. The verified tab can download its signed PDF through the protected `POST /api/quotations/:token/signed-contract` route. Public quotation GETs never include signing sessions or private signatures.
 
-Under **Payment after signing**, set the initial payment percentage and bank/payment instructions before sharing a quotation. One-time project quotations default to 20%; new Cloud-Based POS quotations default to 100% of one-time setup/add-on charges after signing and before setup begins. Custom subscription percentages must be set to match their agreed terms. The payment step calculates initial payment from one-time charges, keeps recurring charges separate, and directs clients to billing when no bank instructions are set. It does not collect payment or mark a payment as received. Requotes still require an email code and requested changes without contract signing.
+Under **Payment after signing**, set the initial payment percentage and bank/payment instructions before sharing a quotation. New Custom Development quotations default to the upfront milestone percentage (30%); new Cloud-Based POS quotations default to 100% of one-time setup/add-on charges after signing and before setup begins. Custom subscription percentages must be set to match their agreed terms. The payment step calculates initial payment from one-time charges, keeps recurring charges separate, and directs clients to billing when no bank instructions are set. It does not collect payment or mark a payment as received. Requotes still require an email code and requested changes without contract signing.
 
 **Contract Signed – Payment Details** separates the total contract/one-time amount, **Amount Currently Due**, and **Balance Scheduled After This Payment**. A 30,000 contract with a configured 50% initial payment shows 15,000 due and 15,000 scheduled afterward. Recurring subscriptions stay separate. Unknown initial percentages show **See signed agreement** rather than assuming the full contract is due. These figures describe the initial payment schedule; they are not a ledger of confirmed payments or later milestones. New POS quotations also include payment terms stating that the setup fee is payable in full upon signing and before setup/configuration begins, with the subscription starting at official go-live and payment subject to verification. These terms appear in the contract payment annex and signed payment page. Explicit agreed payment percentages and terms are preserved, and previously signed documents are not changed.
 
@@ -325,6 +390,14 @@ be registered as Inactive. Status is scoped to the client's payment type and doe
 not change quotations, contracts, billing statements, or user access. Run the
 migration before deploying to add `clients.is_active`.
 
+Use **Transfer Section** in the client list or profile to correct a client's
+classification. Select the destination and confirm the transfer. The client's ID,
+activity status, saved quotations, contracts, billing history, payments, and
+Finance links are retained. Destination duplicates are rejected rather than merged.
+Review future billing setup after moving between development and subscription
+sections. Run `npm run db:migrate -w apps/api` before deploying to create the
+client identity aliases used to retain historical links.
+
 USD billing uses the AUB Dollar Savings Account (310-19-000104-1, Swift AUBKPHMM) when standard payment instructions apply. Custom instructions are retained. Newly copied or emailed client links open a billing page with buttons to copy the payment details, account number, and Swift code, plus the PDF. Existing direct PDF links continue to work. No database migration is required.
 
 POS contract order details use the approved quotation's client, reference, package, setup line items, recurring charges, additional feature items, effective date/billing commencement, and agreed minimum period. Setup and add-on amounts are before quotation-level discounts/tax; recurring fees include quoted recurring tax. Monthly and yearly plans are labelled separately. Template previews leave client-specific values blank. The signing review and signed PDF use these details, including an appended order summary for uploaded PDF contracts. Signed copies use the saved accepted quotation snapshot; no example prices or minimum subscription periods are inserted. No database migration is required.
@@ -350,3 +423,65 @@ The signing transaction stores a client-signed PDF and its SHA-256. Administrato
 Manual verification uses `POST /api/admin/quotations/:id/verify-payment`; `GET /api/admin/quotations/:id/payments` lists recorded payments for the current signed version. The shared service retains payment source, provider transaction identifiers, and idempotency for a future trusted HitPay adapter. No HitPay webhook or automatic confirmation is enabled; public/admin request bodies cannot select or impersonate a payment-provider event.
 
 Run `npm run db:migrate -w apps/api` before deploying to create `quotation_contracts` and `quotation_payments`, and add `quotations.contract_state`, `quotations.payment_state`, `quotation_contracts.prior_provider_acceptance`, and `quotation_payment_proofs.verification`. Test with `RUN_CONTRACT_ACCEPTANCE_DB_TESTS=true node --test apps/api/src/utils/contract-acceptance.integration.test.js` and `RUN_PAYMENT_VERIFICATION_DB_TESTS=true node --test apps/api/src/utils/payment-verification.integration.test.js` (temporary users/records, external notifications mocked).
+
+### Finance and owner workspaces
+
+The existing admin now includes Alriza-only Finance & Bookkeeping and individual owner
+workspaces. Apply `npm run db:migrate:finance -w apps/api` before starting the updated
+API. See [finance setup and operations](docs/finance-workspace-operations.md) for owner
+account setup, reviewed accounting policies, workflows and validation commands.
+
+
+### Billing due dates and payment review
+
+Client billing links and Send to Client are available through the statement's due date in Asia/Manila and expire after that day. Previously issued public links are also blocked after the due date. Authenticated preview and PDF download remain available. Mark as Paid requires confirmation that funds were received and verified, records the administrator and timestamp, and revokes the client link. It does not send an email or post a Finance ledger entry.
+
+A red Clients sidebar count and Client Records reminder list include unpaid positive-balance statements from their due date onward. Reminders clear after payment confirmation and refresh every 30 seconds and when billing payment status changes. Apply the database migration before deploying (`npm run db:migrate -w apps/api`) to add billing payment fields and the subscription catalog category.
+
+Master Data expands into Users, Subscription-Based Solutions, Custom Subscription-Based Solutions, and Contracts. Each solution has an Appear in Billing setting. Custom subscription clients can link a catalog solution in Billing Setup; hiding a solution prevents new bill generation and removes its clients from billing selection while preserving existing statements. Contracts retains its existing sales access; users and system catalogs remain restricted to the Master Data administrator.
+
+After the billing due date, sharing, sending, deletion buttons, and bulk-selection checkboxes are hidden. Paid statements have the same restrictions. The API blocks single and bulk deletion, including OTP confirmations requested before a statement became overdue or paid. Preview and PDF download remain available.
+
+
+### Paid client billing reflected in Finance
+
+Mark as Paid saves an immutable confirmed billing collection in the same transaction as the billing status. Finance → Income & Receivables shows the bill as paid with zero outstanding, includes the confirmed amount in collections totals/charts, and offers account allocation. Existing Paid bills are brought in by the migration. Prior partial invoice collections are deducted from the confirmation amount to prevent duplicate totals.
+
+The receiving cash/bank account is allocated through Finance's existing invoice collection flow, restricted to Alriza. Allocating a confirmed collection changes the account balance without counting a second collection or a second payment against the receivable. Revenue recognition and posted accounting continue to use the reviewed Finance settings and accounting period controls. Source records are immutable. Repeat payment confirmations and migration runs do not duplicate collections.
+
+Deploy with the normal API migration (`npm run db:migrate -w apps/api`) after Finance is installed, or the Finance migration. The additive migration creates `finance_billing_confirmations`, adds `finance_invoice_payments.confirmation_id`, and reflects existing Paid bills. No receiving account is assumed. Verify this flow with `node apps/api/src/finance/finance.integration.test.js`, which uses an isolated disposable database.
+
+
+Mark as Paid now requires payment mode (Cash or Bank), actual payment date, payment reference, and confirmation that funds were received and verified. Bank name, transfer channel, and notes are optional. Details are recorded atomically with Paid status and the Finance collection source. Previously paid bills without details offer Add Payment Details; repeated identical submissions are safe, and existing payment details cannot be replaced through this flow. Details are retained in an immutable Finance record. Finance reports use the actual payment date and prefill that date and reference for account allocation. Run the API migration to add `billing_statements.payment_details` and `finance_billing_payment_details`.
+
+Bank payment confirmations can also record a payment processor (such as HitPay) and its fee. Enter either the deduction or the net deposit; the form calculates the other amount. The client remains paid for the full statement balance. Finance shows the gross client payment, processing fee, and net receipt separately. Allocate the full remaining confirmed payment in Income & Receivables and choose an active expense account for the fee. With reviewed Finance settings and the receiving account ledger configured, allocation records only the net bank movement and posts a balanced journal for the gross settlement and fee expense. Retries do not duplicate payments or fees. Existing payments retain their recorded details. Fee data uses the existing payment-details JSON fields; no additional migration is required for fees.
+
+Historical receipt amount corrections retain the original immutable confirmations and allocations. The normal API/Finance migration adds `finance_billing_receipt_adjustments`, an immutable signed adjustment source. Finance collections, charts, allocation balances and receivables include these corrections as of their effective dates. A manually authorized correction must also update the effective receipt document and record its matching account movement, balanced journal and audit trail in the same transaction. A receipt correction is not a new expense or processing fee. No public correction endpoint is enabled.
+
+Historical owner payout amount corrections use immutable `finance_payment_adjustments` and matching correcting movements/journals. The normal Finance migration creates `finance_effective_payments`, which applies these corrections while preserving original payment rows. Finance, owner payment history and reimbursement calculations read that view; manual reconciliations must also use it rather than summing the uncorrected `finance_payments` table. No public payout-correction endpoint is enabled. Separately funded expenses with an unknown funding source remain flagged for reconciliation; do not invent a cash/bank source or a transfer.
+
+Confirmed historical company allocations appear separately from monthly net client receipts on the Finance dashboard and Company Reserve page, and in the reserve report. They are reporting allocations, not bank balances or additional receipts. Pending historical team allocations are reserved against the relevant account and excluded from its displayed available funds; the underlying book balance remains visible. Reservations do not prove payment or create a cash movement. Actual bank/cash balances remain unverified until a dated statement or cash-count snapshot is supplied.
+
+
+### Cash & Bank monitoring and reimbursement operations
+
+The existing Cash & Bank Accounts and Reimbursements pages now provide operational tracking for Alriza and Paul, with read-only access for Khalid. Restricted operational APIs return only account monitoring and reimbursement data; Paul and Khalid do not gain access to other Finance modules. Reimbursement writes through My Workspace are also blocked for Khalid. Official expense approval, cash/bank movements, and journal posting remain Alriza-only.
+
+Account monitoring retains a dated reported bank balance, replenishment target, expected balance, last-updated time, and transaction/change history. Expected balance is current monitoring balance plus target; saving a target or bank statement snapshot creates no deposit, movement, or journal. Recorded transaction balances remain separately visible. Reimbursements track original expense dates, payer, recipient, company/owner grouping, reimbursement versus bank-replenishment classification, receipts, operational status, and partial payments. Original 2026 dates are supported. Payment history is protected, concurrent edits are version checked, and search/date/owner/type/status filters and Excel/PDF exports are available.
+
+Alriza can submit a tracked reimbursement to the existing accounting expense workflow, approve that linked source through Expenses & Payables, and post its recorded payment once. The tracking and accounting views reuse that expense and payment rather than counting both. Bank replenishment targets are never submitted as expenses. Receipts can be attached to unlinked tracking records after payment without editing the obligation or payment evidence. Existing official sources retain their original approval and period-close controls. Operational approval is distinct from official accounting approval.
+
+No sample Excel rows or example balances were imported. Run the normal API or Finance migration to create the operational tracking tables and payment-history protections. Verify with the disposable `node apps/api/src/finance/finance.integration.test.js` suite.
+
+
+### Owner-funded credit card installment purchases
+
+Expenses & Payables and Reimbursements include an Owner-Funded Purchases tab, using the existing operational UI and reimbursement sources. Alriza and Paul can manage tracking; Khalid can view purchases, schedules, payments, and evidence. Paul and Khalid receive scoped access to the existing Expenses & Payables entry for this tracking only, while other Finance endpoints and official approval/posting remain restricted to Alriza.
+
+Record the original company purchase, purchase date, funding owner, personal credit card label, currency, and unique original reference once. A matching existing reimbursement/accounting source is reused after identity, amount, and date checks. Installment principal must equal the original purchase cost. Editable due dates, principal, interest, and fees are separate; month-end schedule generation preserves exact cents. Owner-to-card payments never reduce company debt or create company bank movements. Company reimbursements reuse existing partial-payment tracking and posting controls and never reduce the owner's remaining card installments.
+
+Interest and installment fees remain personal charges until an explicit written company agreement is saved. Agreed fees create a separately identified reimbursement obligation; the original purchase principal is unchanged. Statement charge updates are audited and cannot overwrite company-agreed fee obligations. Original purchase and agreed fee terms cannot be changed through the generic reimbursement editor. Repeated requests and references are protected from duplicate expense sources or reimbursement payments. Historical purchases and card/company payments from 2026 are supported, and actual future payments are rejected.
+
+Purchase receipts, installment statements, owner payment proof, and company reimbursement proof use the existing private receipt upload/download infrastructure. Payment and evidence history is immutable. Schedules with payments, related evidence, agreed fees, or accounting linkage require a documented adjustment rather than overwriting source history. Original expense approval and actual company-payment posting continue through existing Expenses & Payables / Reimbursements controls. No installments automatically recognize additional expenses or deduct company funds.
+
+The normal API or Finance migration creates the owner purchase, installment, personal payment, and evidence tables through the existing operations migration. No sample purchases are seeded. Verify with the disposable Finance integration suite and the OwnerPurchases frontend tests.

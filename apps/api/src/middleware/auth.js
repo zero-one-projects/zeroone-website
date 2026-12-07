@@ -5,7 +5,7 @@ const roles = {
   ADMIN: 1
 };
 
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const authHeader = req.get('authorization') || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
 
@@ -16,7 +16,13 @@ function requireAuth(req, res, next) {
   }
 
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    const claims = jwt.verify(token, process.env.JWT_SECRET);
+    const account = await require('../models').User.findByPk(claims.sub, { attributes: ['id','name','email','role','isActive'], logging: false });
+    if (!account?.isActive) return res.status(401).json({ message: 'This account is inactive or unavailable.' });
+    const owner = await require('../finance/policy').ownerFor(account.id);
+    req.user = { ...claims, sub: account.id, role: account.role, email: account.email, ownerKey: owner?.owner_key || null };
+    req.account = account;
+    req.permissions = require('../finance/policy').permissions(req.user.ownerKey);
     return next();
   } catch (error) {
     return res.status(401).json({
@@ -33,6 +39,12 @@ function requireRole(allowedRoles) {
       });
     }
 
+    let routePath;
+    try { routePath = decodeURIComponent((req.originalUrl || '').split('?')[0]).toLowerCase(); }
+    catch { return res.status(400).json({ message: 'Invalid request path.' }); }
+    if (req.user.ownerKey === 'khalid' && /^\/api\/(admin\/(quotations|contracts|billing|clients|quotation-notifications|mail-config)|analytics\/admin)/.test(routePath)) {
+      return res.status(403).json({ message: 'This module is not available to your account. Use My Workspace for assigned projects.' });
+    }
     return next();
   };
 }

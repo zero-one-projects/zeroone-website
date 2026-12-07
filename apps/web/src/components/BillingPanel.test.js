@@ -2,82 +2,57 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import BillingPanel from './BillingPanel';
 const originalFetch = global.fetch;
 afterEach(() => { global.fetch = originalFetch; jest.restoreAllMocks(); });
-const subscription = { id: 7, reference: 'ZO-2026-00007', clientName: 'Example Client', title: 'Custom platform', clientEmail: 'client@example.test', currency: 'PHP', recurringTotal: 1500, goLiveOn: '2026-01-01' };
-test('monthly billing saves selected dates and client, then offers PDF download', async () => {
-  let bill;
-  const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-  URL.createObjectURL = jest.fn(() => 'blob:bill'); URL.revokeObjectURL = jest.fn();
-  global.fetch = jest.fn(async (url, options = {}) => {
-    if (url.endsWith('/pdf')) return { ok: true, blob: async () => new Blob(['%PDF']) };
-    if (options.method === 'POST') { bill = { id: 1, reference: 'BILL-2026-00001', period: '2026-10', document: { ...subscription, total: 1500, dueOn: '2026-10-31' } }; return { ok: true, json: async () => ({ statement: bill, message: 'Billing statement saved.' }) }; }
-    return { ok: true, json: async () => url.endsWith('/subscriptions') ? { subscriptions: [subscription] } : { statements: bill ? [bill] : [], total: bill ? 1 : 0 } };
-  });
-  render(<BillingPanel token="test-admin" />);
-  fireEvent.change(screen.getByLabelText('Billing type'), { target: { value: 'subscription' } });
-  await screen.findByText('No billing statements found.');
-  fireEvent.change(screen.getByLabelText('Subscription client'), { target: { value: '7' } });
-  expect(screen.getByLabelText('System go-live date')).toHaveValue('2026-01-01');
-  expect(screen.getByLabelText('System go-live date')).toHaveAttribute('readonly');
-  fireEvent.change(screen.getByLabelText('Billing month'), { target: { value: '2026-10' } });
-  fireEvent.change(screen.getByLabelText('Payment due date'), { target: { value: '2026-10-31' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Generate Billing' }));
-  expect(await screen.findByText('Billing statement saved.')).toBeInTheDocument();
-  const sent = JSON.parse(fetch.mock.calls.find(([, options]) => options.method === 'POST')[1].body);
-  expect(sent).toMatchObject({ quotationId: '7', period: '2026-10', goLiveOn: '2026-01-01', dueOn: '2026-10-31' });
-  fireEvent.click(screen.getByRole('button', { name: 'Download Latest Bill' }));
-  await waitFor(() => expect(click).toHaveBeenCalled());
-  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/billing/1/pdf'), expect.objectContaining({ headers: { Authorization: 'Bearer test-admin' } }));
+const client = { id: 'a'.repeat(64), type:'hybrid', clientName:'Example Client', clientEmail:'client@example.test', billingProfile:{ title:'Existing system', currency:'PHP',monthlyFee:1500,developmentFee:10000,goLiveOn:'2026-01-01' } };
+const respond = payload => ({ok:true,json:async()=>payload});
+test('Billing is a monthly list and opens registered client records instead of a free-form generator',async()=>{
+ global.fetch=jest.fn(async url=>respond(url.endsWith('/clients')?{clients:[{...client,recordPath:'/admin/clients?type=hybrid&client='+client.id}]}:{statements:[],total:0}));
+ render(<BillingPanel token="test-admin"/>);
+ await screen.findByText('No billing statements found.');
+ expect(screen.queryByRole('button',{name:'Generate Billing'})).not.toBeInTheDocument();
+ expect(screen.getByRole('link',{name:'Add Client'})).toHaveAttribute('href','/admin/clients/add');
+ fireEvent.change(screen.getByLabelText('Registered client'),{target:{value:client.id}});
+ expect(screen.getByRole('link',{name:'Open Client Billing'})).toHaveAttribute('href',expect.stringContaining(client.id));
+ fireEvent.change(screen.getByLabelText('Billing month'),{target:{value:'2026-10'}});
+ await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('period=2026-10&clientId='+client.id),expect.anything()));
 });
-test('billing is disabled without eligible signed subscriptions', async () => {
-  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ subscriptions: [], statements: [], total: 0 }) }));
-  render(<BillingPanel token="test-admin" />);
-  fireEvent.change(screen.getByLabelText('Billing type'), { target: { value: 'subscription' } });
-  expect(await screen.findByText(/No eligible subscriptions yet/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Generate Billing' })).toBeDisabled();
+test('a client record creates a monthly maintenance statement using its saved identity',async()=>{
+ let body;
+ global.fetch=jest.fn(async(url,options={})=>{
+  if(options.method==='POST'){body=JSON.parse(options.body);return respond({statement:{id:1,reference:'BILL-1',period:body.period,document:{...client,total:1500,currency:'PHP'}},message:'Statement saved.'});}
+  return respond(url.endsWith('/clients')?{clients:[client]}:{statements:[],total:0});
+ });
+ render(<BillingPanel token="test-admin" client={client}/>);
+ await screen.findByText('No billing statements found.');
+ expect(screen.getByLabelText('Billing purpose')).toHaveValue('monthly');
+ fireEvent.click(screen.getByRole('button',{name:'Edit billing setup'}));
+ expect(screen.getByLabelText('Monthly Maintenance Fee')).toHaveValue(1500);
+ fireEvent.click(screen.getByRole('button',{name:'Generate Billing'}));
+ await screen.findByText('Statement saved.');
+ expect(body).toMatchObject({clientId:client.id,billingKind:'monthly',goLiveOn:'2026-01-01'});
+ expect(body).not.toHaveProperty('clientName');
 });
-test('duplicate billing errors are shown without reporting a successful save', async () => {
-  global.fetch = jest.fn(async (url, options = {}) => options.method === 'POST' ? { ok: false, status: 409, json: async () => ({ message: 'A bill already exists for this subscription and month.' }) } : { ok: true, json: async () => ({ subscriptions: [subscription], statements: [], total: 0 }) });
-  render(<BillingPanel token="test-admin" />);
-  fireEvent.change(screen.getByLabelText('Billing type'), { target: { value: 'subscription' } });
-  await screen.findByText('No billing statements found.');
-  fireEvent.change(screen.getByLabelText('Subscription client'), { target: { value: '7' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Generate Billing' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('A bill already exists');
-  expect(screen.queryByText('Download Latest Bill')).not.toBeInTheDocument();
+test('duplicate billing errors are shown without claiming a successful save',async()=>{
+ global.fetch=jest.fn(async(url,options={})=>options.method==='POST'?{ok:false,json:async()=>({message:'A statement already exists for this client and month.'})}:respond(url.endsWith('/clients')?{clients:[client]}:{statements:[],total:0}));
+ render(<BillingPanel token="test-admin" client={client}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Generate Billing'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent('already exists');
+ expect(screen.queryByText('Download Latest Bill')).not.toBeInTheDocument();
 });
-
-test('manual billing saves client charges and creates a copyable PDF link', async () => {
-  let saved;
-  global.fetch = jest.fn(async (url, options = {}) => {
-    if (url.endsWith('/share')) return { ok: true, json: async () => ({ statement: { ...saved, sharePath: '/api/billing/abc/pdf' } }) };
-    if (options.method === 'POST') {
-      const document = JSON.parse(options.body);
-      saved = { id: 8, reference: 'BILL-2026-00008', period: document.period, document: { ...document, total: 5000 } };
-      return { ok: true, json: async () => ({ statement: saved, message: 'Manual billing statement saved.' }) };
-    }
-    return { ok: true, json: async () => url.endsWith('/subscriptions') ? { subscriptions: [] } : { statements: saved ? [saved] : [], total: saved ? 1 : 0 } };
-  });
-  render(<BillingPanel token="test-admin" />);
-  await screen.findByText('No billing statements found.');
-  expect(screen.queryByLabelText('Subscription client')).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Client name'), { target: { value: 'My client' } });
-  fireEvent.change(screen.getByLabelText('Statement title / project'), { target: { value: 'Website payment' } });
-  fireEvent.change(screen.getByLabelText('Description 1'), { target: { value: 'Development' } });
-  fireEvent.change(screen.getByLabelText('Unit price 1'), { target: { value: '5000' } });
-  expect(screen.getByLabelText('Billing total')).toHaveTextContent('5,000.00');
-  expect(screen.queryByLabelText('Tax rate (%)')).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Advance payment / deduction'), { target: { value: '500' } });
-  expect(screen.getByLabelText('Billing total')).toHaveTextContent('4,500.00');
-  fireEvent.click(screen.getByRole('button', { name: 'Generate Billing' }));
-  await screen.findByText('Manual billing statement saved.');
-  expect(JSON.parse(fetch.mock.calls.find(([, options]) => options.method === 'POST')[1].body)).toMatchObject({ kind: 'manual', clientName: 'My client', taxTreatment: 'non_vat', advancePayment: '500', items: [{ description: 'Development', quantity: 1, unitPrice: '5000' }] });
-  fireEvent.click(screen.getAllByRole('button', { name: 'Copy Client Link' })[0]);
-  expect(await screen.findByLabelText('Client billing link')).toHaveValue('http://localhost/billing/abc');
-  expect(screen.getByRole('link', { name: 'Open client billing' })).toHaveAttribute('href', 'http://localhost/billing/abc');
+test('custom development offers milestone reminders and external monthly billing still permits milestone billing',async()=>{
+ global.fetch=jest.fn(async()=>respond({clients:[],statements:[],total:0}));
+ const {unmount}=render(<BillingPanel token="test-admin" client={{...client,type:'project'}}/>);
+ expect(screen.getByLabelText('Billing purpose')).toHaveValue('milestone');
+ expect(screen.getByLabelText('Payment milestone')).toHaveValue('upfront');
+ expect(screen.queryByRole('option',{name:'Monthly Subscription Fee'})).not.toBeInTheDocument();
+ unmount();render(<BillingPanel token="test-admin" client={{...client,billingProfile:{...client.billingProfile,channel:'website'}}}/>);
+ await screen.findByText('No billing statements found.');
+ expect(screen.getByRole('button',{name:'Generate Billing'})).toBeEnabled();
+ expect(screen.getByLabelText('Billing purpose')).toHaveValue('milestone');
+ expect(screen.queryByRole('option',{name:'Monthly Maintenance Fee'})).not.toBeInTheDocument();
 });
 
 test('sending a saved statement reviews the client email and submits only on Send Email', async () => {
-  const bill = { id: 9, reference: 'BILL-2026-00009', period: '2026-10', document: { clientName: 'Example client', clientEmail: 'client@example.com', title: 'Website', total: 100, currency: 'PHP', dueOn: '2026-11-06' } };
+  const bill = { id: 9, reference: 'BILL-2026-00009', period: '2026-10', document: { clientName: 'Example client', clientEmail: 'client@example.com', title: 'Website', total: 100, currency: 'PHP', dueOn: '2099-11-06' } };
   HTMLDialogElement.prototype.showModal = jest.fn(function () { this.setAttribute('open', ''); }); HTMLDialogElement.prototype.close = jest.fn(function () { this.removeAttribute('open'); });
   global.fetch = jest.fn(async (url, options = {}) => {
     if (options.method === 'POST') return { ok: true, json: async () => ({ statement: { ...bill, emailSentAt: '2026-10-30T08:00:00.000Z', emailSentTo: 'client@example.com' }, message: 'Billing statement submitted to Microsoft 365.' }) };
@@ -98,7 +73,7 @@ test('sending a saved statement reviews the client email and submits only on Sen
 test('bulk billing deletion waits for an OTP and deletes only the selected statements', async () => {
   HTMLDialogElement.prototype.showModal = jest.fn(function () { this.setAttribute('open', ''); });
   HTMLDialogElement.prototype.close = jest.fn(function () { this.removeAttribute('open'); });
-  let rows = [1, 2, 3].map(id => ({ id, reference: `BILL-TEST-${id}`, period: '2026-10', document: { clientName: `Client ${id}`, title: `Project ${id}`, total: 100, currency: 'PHP', dueOn: '2026-11-06' } }));
+  let rows = [1, 2, 3].map(id => ({ id, reference: `BILL-TEST-${id}`, period: '2026-10', document: { clientName: `Client ${id}`, title: `Project ${id}`, total: 100, currency: 'PHP', dueOn: '2099-11-06' } }));
   global.fetch = jest.fn(async (url, options = {}) => {
     if (url.endsWith('/delete-verification')) return { ok: true, json: async () => ({ challengeId: 'billing-challenge', email: 'billing@zerooneitinc.com' }) };
     if (url.endsWith('/delete')) {
@@ -157,4 +132,98 @@ test('PDF preview offers copying the saved payment details and individual accoun
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('310-19-000104-1'));
     expect(await screen.findByText('Account number copied.')).toBeInTheDocument();
   } finally { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: originalClipboard }); }
+});
+
+test('unmatched legacy statement links to a saved client only after confirmation',async()=>{
+ const bill={id:18,reference:'BILL-LEGACY',period:'2026-11',document:{clientName:'Legacy client',title:'Existing system',currency:'PHP',total:500}};
+ global.fetch=jest.fn(async(url,options={})=>respond(options.method==='PATCH'?{statement:{...bill,clientId:client.id},message:'Existing statement linked to the client record.'}:url.endsWith('/clients')?{clients:[client]}:{statements:[bill],total:1}));
+ render(<BillingPanel token="test-admin"/>);
+ fireEvent.change(await screen.findByLabelText('Client for BILL-LEGACY'),{target:{value:client.id}});
+ fireEvent.click(screen.getByRole('button',{name:'Link to Selected Client'}));
+ expect(fetch.mock.calls.some(([,options])=>options.method==='PATCH')).toBe(false);
+ expect(screen.getByRole('dialog')).toHaveTextContent('Example Client');
+ fireEvent.click(screen.getByRole('button',{name:'Link Statement'}));
+ await screen.findByText('Existing statement linked to the client record.');
+ expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/billing/18/client'),expect.objectContaining({method:'PATCH',body:JSON.stringify({clientId:client.id,confirmed:true})}));
+});
+
+test('Create Billing requires selecting a registered company and loads its saved billing settings',async()=>{
+ let sent;
+ global.fetch=jest.fn(async(url,options={})=>{
+  if(options.method==='POST'){sent=JSON.parse(options.body);return respond({statement:{id:22,reference:'BILL-22',clientId:client.id,period:sent.period,document:{clientName:client.clientName,title:'Existing system',total:1500,currency:'PHP'}},message:'Client bill saved.'});}
+  if(url.includes(`/clients/${client.id}?`))return respond({client:{...client,registered:true},billingSources:[]});
+  return respond(url.endsWith('/clients')?{clients:[client]}:{statements:[],total:0});
+ });
+ render(<BillingPanel token="test-admin"/>);
+ await screen.findByText('No billing statements found.');
+ fireEvent.click(screen.getByRole('button',{name:'Create Billing'}));
+ expect(screen.getByLabelText('Client / Company')).toHaveValue('');
+ expect(screen.queryByRole('button',{name:'Generate Billing'})).not.toBeInTheDocument();
+ expect(screen.queryByLabelText('Client name')).not.toBeInTheDocument();
+ fireEvent.change(screen.getByLabelText('Client / Company'),{target:{value:client.id}});
+ fireEvent.click(await screen.findByRole('button',{name:'Generate Billing'}));
+ await screen.findByText('Client bill saved.');
+ expect(sent).toMatchObject({clientId:client.id,billingKind:'monthly'});
+ expect(sent).not.toHaveProperty('clientName');
+});
+
+test('Create Billing directs admins to Add Client when no registered clients exist',async()=>{
+ global.fetch=jest.fn(async()=>respond({clients:[],statements:[],total:0}));
+ render(<BillingPanel token="test-admin"/>);
+ await screen.findByText('No billing statements found.');
+ fireEvent.click(screen.getByRole('button',{name:'Create Billing'}));
+ expect(screen.getByText(/No active registered clients available/)).toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Generate Billing'})).not.toBeInTheDocument();
+});
+
+
+test('overdue client billing hides deletion, sending and links, and clears payment review after confirmation', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+  const bill = { id: 902, reference: 'BILL-OVERDUE', clientId: client.id, period: '2026-10', sharePath: '/api/billing/old/pdf', document: { clientName: client.clientName, title: 'Monthly fee', dueOn: '2020-01-01', total: 1500, currency: 'PHP' } };
+  global.fetch = jest.fn(async (url, options = {}) => {
+    if (url.endsWith('/902/paid')) return respond({ statement: { ...bill, paidAt: '2026-11-13T01:00:00Z', sharePath: null }, message: 'Billing statement marked as paid.' });
+    return respond(url.endsWith('/clients') ? { clients: [client] } : { statements: [bill], total: 1 });
+  });
+  render(<BillingPanel token="test-admin" client={client} />);
+  await screen.findByText('Overdue — check payment');
+  expect(screen.queryByRole('button', { name: 'Copy Client Link' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Send to Client' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Disable Link' })).not.toBeInTheDocument();
+  expect(screen.getByText('Overdue — check payment')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Mark as Paid' }));
+  expect(fetch.mock.calls.some(([url]) => url.endsWith('/902/paid'))).toBe(false);
+  expect(screen.getByRole('button', { name: 'Confirm Payment Received' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Payment mode'), { target: { value: 'bank' } });
+  fireEvent.change(screen.getByLabelText('Payment date'), { target: { value: '2026-11-03' } });
+  fireEvent.change(screen.getByLabelText('Payment reference'), { target: { value: '578355' } });
+  fireEvent.click(screen.getByLabelText('I confirm this payment has been received and verified.'));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm Payment Received' }));
+  await screen.findByText('Paid');
+  expect(screen.queryByRole('button', { name: /Delete|Copy Client Link|Send to Client/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/902/paid'), expect.objectContaining({ method: 'POST', body: JSON.stringify({ confirmed: true, paymentDetails: { paymentMode: 'bank', paymentDate: '2026-11-03', reference: '578355', bankName: '', channel: '', notes: '' } }) }));
+  expect(screen.queryByRole('button', { name: 'Mark as Paid' })).not.toBeInTheDocument();
+});
+
+
+test('bulk selection excludes overdue and paid statements from mixed billing history', async () => {
+ const rows = [
+  { id: 1, reference: 'BILL-FUTURE', document: { dueOn: '2099-01-01', clientName: 'Future', total: 100 } },
+  { id: 2, reference: 'BILL-EXPIRED', document: { dueOn: '2020-01-01', clientName: 'Expired', total: 100 } },
+  { id: 3, reference: 'BILL-PAID', paidAt: '2026-11-13T00:00:00Z', document: { dueOn: '2099-01-01', clientName: 'Paid client', total: 100 } }
+ ];
+ global.fetch = jest.fn(async url => respond(url.endsWith('/clients') ? { clients: [client] } : { statements: rows, total: 3 }));
+ render(<BillingPanel token="test-admin" client={client} />);
+ fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all billing statements on this page' }));
+ expect(screen.getByRole('checkbox', { name: 'Select BILL-FUTURE' })).toBeChecked();
+ expect(screen.queryByRole('checkbox', { name: 'Select BILL-EXPIRED' })).not.toBeInTheDocument();
+ expect(screen.queryByRole('checkbox', { name: 'Select BILL-PAID' })).not.toBeInTheDocument();
+ expect(screen.getByRole('button', { name: 'Delete Selected (1)' })).toBeEnabled();
+ expect(screen.getAllByRole('button', { name: 'Copy Client Link' })).toHaveLength(1);
+ expect(screen.getAllByRole('button', { name: 'Send to Client' })).toHaveLength(1);
 });

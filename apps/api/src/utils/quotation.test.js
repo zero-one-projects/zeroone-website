@@ -126,6 +126,15 @@ test('monthly adjustment snapshots the revised recurring price and mandatory Go-
   assert.equal(unchanged.contractDetails.billingCommencement, 'The monthly subscription will only commence after the official Go-Live of your POS System.');
   assert.doesNotMatch(unchanged.monthlySubscription.notice, /revised|additional monthly charge/);
   assert.equal(result.items[2].subscriptionRole, 'additional');
+  const noCharge = normalizeQuotation({ ...twoItems, posPurpose: 'new',
+    monthlySubscription: { ...twoItems.monthlySubscription, currentAmount: 0 },
+    items: twoItems.items.map(item => item.subscriptionRole === 'current' ? { ...item, unitPrice: 0 } : item) });
+  assert.equal(noCharge.recurringTotal, 0);
+  const initial = normalizeQuotation({ ...input, posPurpose: 'new',
+    items: input.items.map(item => item.subscriptionRole === 'additional' ? { ...item, description: 'Extra user accounts' } : item) });
+  assert.equal(initial.items[2].description, 'Extra user accounts');
+  assert.match(initial.monthlySubscription.notice, /initial monthly subscription of ₱3,699\.00/);
+  assert.doesNotMatch(initial.contractDetails.billingCommencement, /revised/);
   assert.deepEqual(normalizeQuotation(JSON.parse(JSON.stringify(result))), result);
   for (const changes of [{ billingPeriod: 'yearly' }, { monthlySubscription: { ...input.monthlySubscription, additionalAmount: -1 } }, { monthlySubscription: { ...input.monthlySubscription, currentAmount: 1 } }, { monthlySubscription: { ...input.monthlySubscription, systemName: '' } }]) assert.throws(() => normalizeQuotation({ ...input, ...changes }));
   assert.throws(() => normalizeQuotation({ ...input, items: [...input.items, { description: 'Another recurring charge', chargeType: 'recurring', quantity: 1, unitPrice: 1 }] }));

@@ -1,0 +1,57 @@
+/* One treatment for every top-level sidebar action, including native disclosures. */
+.admin-theme aside .admin-sidebar-navigation,
+.admin-theme aside .workspace-nav-groups { gap: 8px; }
+.admin-theme aside .admin-sidebar-main { gap: 8px; }
+.admin-theme aside :is(.admin-sidebar-button, .admin-sidebar-group-heading, .admin-sidebar-account) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 66px;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid rgb(255 255 255 / 13%);
+  border-radius: 9px;
+  background: rgb(255 255 255 / 3%);
+  color: rgb(255 255 255 / 85%);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: left;
+  text-decoration: none;
+  list-style: none;
+  box-shadow: none;
+  cursor: pointer;
+  transition: background .18s ease, border-color .18s ease, color .18s ease;
+}
+.admin-theme aside :is(.admin-sidebar-button, .admin-sidebar-group-heading)>span:first-child {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 7%);
+  color: rgb(255 255 255 / 90%);
+}
+.admin-theme aside :is(.admin-sidebar-button, .admin-sidebar-group-heading)>span:first-child svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+}
+.admin-theme aside :is(.admin-sidebar-button, .admin-sidebar-group-heading, .admin-sidebar-account):hover {
+  background: rgb(255 255 255 / 7%);
+  color: white;
+}
+.admin-theme aside :is(.admin-sidebar-button, .admin-sidebar-group-heading):is(.admin-nav-active, [aria-current=page], [data-active=true]) {
+  border-color: rgb(255 255 255 / 20%);
+  background: rgb(151 113 185 / 30%);
+  color: white;
+  box-shadow: inset 3px 0 0 #d6c9e5;
+}
+/* Keep the focus indicator inside the row so the scroll container cannot clip it. */
+.admin-theme aside :is(.admin-sidebar-button, .admin-sidebar-group-heading, .admin-sidebar-account):focus-visible {
+  outline: 2px solid #b49bce;
+  outline-offset: -3px;
+}
+.admin-theme aside .admin-sidebar-group-heading::-webkit-details-marker { display: none; }
+.admin-theme aside .admin-sidebar-account>span:nth-child(2)>span:first-child { font-size: 13px; }

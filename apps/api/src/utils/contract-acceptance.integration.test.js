@@ -6,9 +6,10 @@ test('post-sign admin confirmation preserves the signed original, records one no
   const crypto = require('crypto'); const jwt = require('jsonwebtoken');
   const { PDFDocument } = require('pdf-lib');
   const { sequelize } = require('../config/database');
-  const { User, Quotation, QuotationContract, QuotationVerification, QuotationResponseHistory, QuotationNotification, QuotationPaymentProof, PosSubscription } = require('../models');
+  const { Client, User, Quotation, QuotationContract, QuotationVerification, QuotationResponseHistory, QuotationNotification, QuotationPaymentProof, PosSubscription } = require('../models');
   const { documentHash, codeHash } = require('./quotation-response');
   const quoteIds = [], userIds = []; let server;
+  const clientEmail = `contract-client-${crypto.randomUUID()}@example.test`;
   sequelize.options.logging = false;
   mock.method(require('./quotation-notifications'), 'queueNotificationDelivery', () => {});
   const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -23,7 +24,7 @@ test('post-sign admin confirmation preserves the signed original, records one no
       return fetch(base + path, { method: method || (body ? 'POST' : 'GET'), headers: { 'Content-Type': 'application/json', ...(authorization ? { Authorization: `Bearer ${authorization}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     }
     async function json(path, body, method, authorization) { const response = await request(path, body, method, authorization); return { status: response.status, body: await response.json() }; }
-    const input = { quoteType: 'pos', posPurpose: 'new', clientFlow: 'full', title: 'Contract lifecycle fixture', clientName: 'Temporary Client', clientAddress: '123 Test Street, Pagadian City', clientEmail: 'client@example.com', currency: 'PHP', issuedOn: '2026-01-01', validUntil: '2099-01-01', contractSource: 'default', contractText: 'Original saved contract terms.', contractDetails: { agreementDateRule: 'signing' }, items: [{ description: 'Setup fee', chargeType: 'setup', quantity: 1, unitPrice: 5000 }, { description: 'Monthly plan', chargeType: 'recurring', quantity: 1, unitPrice: 1000 }] };
+    const input = { quoteType: 'pos', posPurpose: 'new', clientFlow: 'full', title: 'Contract lifecycle fixture', clientName: 'Temporary Client', clientAddress: '123 Test Street, Pagadian City', clientEmail, currency: 'PHP', issuedOn: '2026-01-01', validUntil: '2099-01-01', contractSource: 'default', contractText: 'Original saved contract terms.', contractDetails: { agreementDateRule: 'signing' }, items: [{ description: 'Setup fee', chargeType: 'setup', quantity: 1, unitPrice: 5000 }, { description: 'Monthly plan', chargeType: 'recurring', quantity: 1, unitPrice: 1000 }] };
     async function create(extra = {}) {
       const created = await json('/admin/quotations', { document: { ...input, ...extra } }); assert.equal(created.status, 201); quoteIds.push(created.body.quotation.id);
       return Quotation.findByPk(created.body.quotation.id, { logging: false });
@@ -73,6 +74,8 @@ test('post-sign admin confirmation preserves the signed original, records one no
     assert.equal((await confirmationJobs(first)).length, 0);
     const confirmations = await Promise.all([approve(first), approve(first)]);
     for (const confirmed of confirmations) { assert.equal(confirmed.status, 200); assert.equal(confirmed.body.quotation.contractState.status, 'finalized'); }
+    const approvedClient = await Client.findByPk(require('./client-records').clientId('solutions', first.document.clientName, clientEmail), { logging: false });
+    assert(approvedClient); assert.equal(approvedClient.subscriptionSolution, 'pos');
     const approvedAt = confirmations[0].body.quotation.contractState.providerAcceptance.confirmedAt;
     assert.equal(confirmations[1].body.quotation.contractState.providerAcceptance.confirmedAt, approvedAt);
     assert.equal(confirmations[0].body.quotation.contractState.providerAcceptance.name, user.name);
@@ -151,6 +154,7 @@ test('post-sign admin confirmation preserves the signed original, records one no
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     if (quoteIds.length) { for (const model of [QuotationPaymentProof, QuotationContract, QuotationNotification, QuotationResponseHistory, QuotationVerification]) await model.destroy({ where: { quotationId: quoteIds }, logging: false }); await PosSubscription.destroy({ where: { quotationId: quoteIds }, logging: false }); await Quotation.destroy({ where: { id: quoteIds }, force: true, logging: false }); }
+    await Client.destroy({ where: { clientEmail }, logging: false });
     if (userIds.length) await User.destroy({ where: { id: userIds }, logging: false });
     mock.restoreAll(); await sequelize.close();
   }

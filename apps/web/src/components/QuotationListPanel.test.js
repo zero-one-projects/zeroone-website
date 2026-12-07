@@ -1,3 +1,6 @@
+import { openQuotationPreview } from '../utils/openQuotationPreview';
+jest.mock('../utils/openQuotationPreview', () => ({ openQuotationPreview: jest.fn().mockResolvedValue(undefined) }));
+
 import QuotationNotifications from './QuotationNotifications';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import QuotationListPanel from './QuotationListPanel';
@@ -49,6 +52,27 @@ test('search requests the matching server results and supports paging', async ()
   await waitFor(() => expect(global.fetch).toHaveBeenLastCalledWith(expect.stringContaining('page=1&search=Example+client'), expect.anything()));
 });
 
+test('expired history waits for a quotation type and opens the saved PDF print flow', async () => {
+  const expired = { ...sample, id: 46, reference: 'ZO-2026-00046', expiresAt: '2020-01-01T16:00:00Z',
+    document: { ...sample.document, quoteType: 'pos', validUntil: '2020-01-01', title: 'Expired POS quote' } };
+  global.fetch = jest.fn(async url => ({ ok: true, json: async () => url.includes('scope=expired_history')
+    ? { quotations: [expired], total: 1 }
+    : { quotations: [sample], total: 1 } }));
+  render(<QuotationListPanel token="test-session" />);
+  await screen.findByText('Business website');
+  fireEvent.click(screen.getByRole('button', { name: 'Expired quotation history' }));
+  expect(screen.getByText('Choose a quotation type to view expired quotations.')).toBeInTheDocument();
+  expect(screen.queryByText('Business website')).not.toBeInTheDocument();
+  expect(global.fetch.mock.calls.some(([url]) => url.includes('scope=expired_history'))).toBe(false);
+  fireEvent.change(screen.getByLabelText('Quotation type'), { target: { value: 'solutions' } });
+  await screen.findByText('Expired POS quote');
+  expect(global.fetch).toHaveBeenCalledWith(expect.stringContaining('scope=expired_history&quoteType=solutions'), expect.anything());
+  fireEvent.click(screen.getByRole('button', { name: 'Download PDF for ZO-2026-00046' }));
+  await waitFor(() => expect(openQuotationPreview).toHaveBeenCalledWith(expired, { autoPrint: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Current quotations' }));
+  expect(await screen.findByText('Business website')).toBeInTheDocument();
+});
+
 test('editor loads a quotation directly by its ID, even outside the first saved page', async () => {
   window.history.replaceState({}, '', '/admin/quotations?id=45');
   global.fetch = jest.fn(async (url) => ({ ok: true, json: async () => url.endsWith('/45') ? { quotation: sample } : { quotations: [], total: 0 } }));
@@ -65,7 +89,9 @@ test('list copies the existing saved link without generating a different token',
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ quotations: [{ ...sample, sharePath: '/quotation/original-link' }], total: 1 }) }));
   render(<QuotationListPanel token="test-session" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Copy link for ZO-2026-00045' }));
+  await screen.findByText('ZO-2026-00045');
+  fireEvent.click(screen.getByLabelText('More actions for ZO-2026-00045'));
+  fireEvent.click(screen.getByRole('button', { name: 'Copy link for ZO-2026-00045' }));
   await screen.findByText('Client link copied for ZO-2026-00045.');
   expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/quotation/original-link`);
   expect(global.fetch.mock.calls.filter(([url]) => !url.includes('/quotation-notifications/'))).toHaveLength(1);
@@ -75,22 +101,25 @@ test('blocked clipboard access opens a popup for manual copying', async () => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: jest.fn().mockRejectedValue(new Error('blocked')) } });
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ quotations: [{ ...sample, sharePath: '/quotation/original-link' }], total: 1 }) }));
   render(<QuotationListPanel token="test-session" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Copy link for ZO-2026-00045' }));
+  await screen.findByText('ZO-2026-00045');
+  fireEvent.click(screen.getByLabelText('More actions for ZO-2026-00045'));
+  fireEvent.click(screen.getByRole('button', { name: 'Copy link for ZO-2026-00045' }));
   expect(await screen.findByRole('dialog', { name: 'Your client link is ready' })).toBeInTheDocument();
   expect(screen.getByLabelText('Client quotation link')).toHaveValue(`${window.location.origin}/quotation/original-link`);
 });
 
-test('quotation tabs keep the in-progress draft while browsing the full list', async () => {
+test('quotation tabs clear the in-progress draft when switching to the list', async () => {
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ quotations: [], total: 0 }) }));
   render(<QuotationsPanel token="test-session" />);
   expect(screen.getByRole('tab', { name: 'Create Quotation' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.change(screen.getByLabelText('Quotation type'), { target: { value: 'project' } });
   fireEvent.change(screen.getByLabelText('Project / quotation title'), { target: { value: 'Unsaved website draft' } });
   fireEvent.click(screen.getByRole('tab', { name: 'Quotation List' }));
   expect(await screen.findByLabelText('Search quotations')).toBeInTheDocument();
   await screen.findByText('No saved quotations yet. Create your first quotation to get started.');
   expect(screen.queryByLabelText('Project / quotation title')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: 'Create Quotation' }));
-  expect(screen.getByLabelText('Project / quotation title')).toHaveValue('Unsaved website draft');
+  expect(screen.getByLabelText('Project / quotation title')).toHaveValue('');
   fireEvent.keyDown(screen.getByRole('tab', { name: 'Create Quotation' }), { key: 'ArrowRight' });
   expect(screen.getByRole('tab', { name: 'Quotation List' })).toHaveAttribute('aria-selected', 'true');
   await screen.findByText('No saved quotations yet. Create your first quotation to get started.');
@@ -151,7 +180,9 @@ test('deleting a quotation immediately refreshes the list, tab badge, and notifi
   render(<><QuotationNotifications token="test-session" /><QuotationsPanel token="test-session" initialTab="list" /></>);
   await screen.findByRole('status', { name: '1 unread client response' });
   await screen.findByRole('button', { name: 'Notifications, 1 unread' });
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete ZO-2026-00045' }));
+  await screen.findByText('ZO-2026-00045');
+  fireEvent.click(screen.getByLabelText('More actions for ZO-2026-00045'));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete ZO-2026-00045' }));
   fireEvent.click(screen.getByRole('button', { name: 'Send Deletion Code' }));
   fireEvent.change(await screen.findByLabelText('Deletion verification code'), { target: { value: '123456' } });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }));
@@ -159,4 +190,54 @@ test('deleting a quotation immediately refreshes the list, tab badge, and notifi
   await screen.findByRole('button', { name: 'Notifications, 0 unread' });
   expect(screen.queryByRole('status', { name: /unread client response/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Open ZO-2026-00045' })).not.toBeInTheDocument();
+});
+
+test('accepted quotations open client review and disappear from the pending list after approval', async () => {
+  HTMLDialogElement.prototype.showModal = jest.fn(function () { this.setAttribute('open', ''); });
+  HTMLDialogElement.prototype.close = jest.fn(function () { this.removeAttribute('open'); });
+  let transferred = false;
+  const accepted = { ...sample, documentVersion: 'accepted-version', document: { ...sample.document, acceptancePolicy: undefined, clientFlow: 'quotation_only', clientEmail: 'accepted@example.test', clientAddress: 'Accepted address' }, clientResponse: { action: 'accept', current: true } };
+  global.fetch = jest.fn(async (url, options = {}) => {
+    if (url.endsWith('/approve-client')) { transferred = true; return { ok: true, json: async () => ({ quotation: { ...accepted, contractState: { clientApproval: { approvedAt: '2026-11-11' } } } }) }; }
+    if (url.endsWith('/45')) return { ok: true, json: async () => ({ quotation: accepted }) };
+    if (url.endsWith('/payments')) return { ok: true, json: async () => ({ payments: [], paymentStatus: 'unpaid' }) };
+    if (url.endsWith('/payment-proofs')) return { ok: true, json: async () => ({ proofs: [] }) };
+    if (url.endsWith('/history')) return { ok: true, json: async () => ({ history: [] }) };
+    return { ok: true, json: async () => ({ quotations: transferred ? [] : [accepted], total: transferred ? 0 : 1 }) };
+  });
+  render(<QuotationListPanel token="test-session" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review client' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Client details & approval' });
+  expect(await within(dialog).findByText('accepted@example.test')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: `Open ${sample.reference}` })).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Approve Client & Transfer' }));
+  await screen.findByText('Client approved and transferred to Client Records.');
+  await waitFor(() => expect(screen.queryByText(sample.reference)).not.toBeInTheDocument());
+  expect(screen.queryByRole('dialog', { name: 'Client details & approval' })).not.toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/45/approve-client'), expect.objectContaining({ method: 'POST', body: JSON.stringify({ documentVersion: 'accepted-version' }) }));
+});
+
+
+test('status filters request server-wide results and reset pagination', async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ quotations: [sample], total: 25 }) }));
+  render(<QuotationListPanel token="test" />);
+  await screen.findByText('ZO-2026-00045');
+  expect(within(screen.getByText(sample.reference).closest('tr')).getByText('Draft')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+  await waitFor(() => expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('page=2'), expect.anything()));
+  fireEvent.change(screen.getByLabelText('Quotation status'), { target: { value: 'accepted' } });
+  await waitFor(() => expect(fetch).toHaveBeenLastCalledWith(expect.stringContaining('page=1&search=&scope=pending&status=accepted'), expect.anything()));
+});
+
+test('preview and PDF icon actions use the saved quotation and retain separate print behavior', async () => {
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ quotations: [sample], total: 1 }) }));
+  render(<QuotationListPanel token="test" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Preview ZO-2026-00045' }));
+  expect(openQuotationPreview).toHaveBeenLastCalledWith(sample, { autoPrint: false });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Download PDF for ZO-2026-00045' })).not.toBeDisabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Download PDF for ZO-2026-00045' }));
+  expect(openQuotationPreview).toHaveBeenLastCalledWith(sample, { autoPrint: true });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Download PDF for ZO-2026-00045' })).not.toBeDisabled());
+  expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-current', 'page');
 });

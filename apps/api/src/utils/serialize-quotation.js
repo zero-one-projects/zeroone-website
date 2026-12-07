@@ -1,10 +1,12 @@
 const { defaultPaymentInstructions, paymentSummary } = require('./quotation-payment');
 const { quotationExpiresAt } = require('./quotation-sharing');
 const { responseSummary, documentHash } = require('./quotation-response');
+const { visibleProjectFeatures } = require('../../../web/src/utils/developmentTerms.mjs');
 const { quotationContract } = require('./quotation-contract');
 
 function serializeQuotation(row, includeShare = false) {
   const document = { ...row.document };
+  if (!includeShare && document.projectFeatures) document.projectFeatures = visibleProjectFeatures(document);
   if (!includeShare && document.clientFlow === 'quotation_only') {
     for (const key of ['contractText', 'contractSource', 'contractPdf', 'contractStyle', 'contractDetails', 'paymentInstructions', 'initialPaymentPercent']) delete document[key];
   }

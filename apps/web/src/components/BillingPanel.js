@@ -1,19 +1,63 @@
+import ProjectBillingDialog from './ProjectBillingDialog';
+import BillingPaymentDialog from './BillingPaymentDialog';
+import { billingStatus } from '../utils/billingStatus';
+import RegisteredClientBilling from './RegisteredClientBilling';
+import ConfirmModal from './ConfirmModal';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BillingDeleteDialog from './BillingDeleteDialog';
-import { posBillingRate } from '../utils/posUpgrade';
+import ClientBillGenerator from './ClientBillGenerator';
+import ClientBillingSetup from './ClientBillingSetup';
 import BillingPaymentDetailsButton from './BillingPaymentDetailsButton';
-import quotationLogo from '../assets/landing/Newlogo.png';
 import { getApiBaseUrl } from '../utils/apiBaseUrl';
+import { returnFromProjectBilling } from '../utils/projectBillingNavigation';
 const field = 'w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-normal text-slate-950';
 const primary = 'admin-brand-surface rounded-lg px-5 py-3 text-sm font-bold disabled:opacity-40';
 const secondary = 'rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#514568] disabled:opacity-40';
 function today() { return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }); }
-function initialForm() { const issuedOn = today(); const due = new Date(`${issuedOn}T00:00:00Z`); due.setUTCDate(due.getUTCDate() + 7); return { kind: 'manual', clientName: '', clientCompany: '', clientEmail: '', clientAddress: '', title: '', currency: 'PHP', taxRate: 0, taxTreatment: 'non_vat', advancePayment: 0, deductionNote: '', paymentInstructions: '', items: [{ description: '', quantity: 1, unitPrice: '' }], quotationId: '', period: issuedOn.slice(0, 7), issuedOn, dueOn: due.toISOString().slice(0, 10), goLiveOn: '', notes: '' }; }
-export default function BillingPanel({ token }) {
-  const [form, setForm] = useState(initialForm);
-  const [subscriptions, setSubscriptions] = useState([]);
-  const [statements, setStatements] = useState([]);
-  const [loading, setLoading] = useState(true);
+export default function BillingPanel({ token, client = null, sources = [], onProfileSaved, reviewStatement = null }) {
+  const [creating,setCreating]=useState(false);
+  const [projectBilling, setProjectBilling] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    return !client && !reviewStatement && query.get('project') && query.get('stage') ? { projectId: query.get('project'), stage: query.get('stage') } : null;
+  });
+  function closeProjectBilling(billId) {
+    setProjectBilling(null);
+    const url = new URL(window.location.href); url.searchParams.delete('project'); url.searchParams.delete('stage');
+    const state = { ...window.history.state };
+    if (state.projectBillingProjectId && billId) state.projectBillingBillId = billId;
+    window.history.replaceState(state, '', url.pathname + url.search + url.hash);
+  }
+  function cancelProjectBilling() {
+    if (returnFromProjectBilling()) setProjectBilling(null);
+    else closeProjectBilling();
+  }
+  function projectBillGenerated(payload) {
+    setSaved(payload.statement); setNotice({ text: payload.message || 'Billing statement saved.' });
+    setMonth(payload.statement.period); setPage(1); setQuery(''); setSearch(''); setClientFilter(''); setRevision(value => value + 1);
+    closeProjectBilling(payload.statement.id); window.dispatchEvent(new Event('billing-payment-updated'));
+  }
+  const [paidBill, setPaidBill] = useState(null);
+  const [clockDate, setClockDate] = useState(() => today());
+  useEffect(() => { const timer = setInterval(() => setClockDate(today()), 30000); return () => clearInterval(timer); }, []);
+  const canDeliver = bill => billingStatus(bill, new Date(`${clockDate}T12:00:00+08:00`)).canShare;
+  async function markPaid(paymentDetails) {
+    if (busy) return;
+    setBusy(true); setNotice(null);
+    try {
+      const response = await request(`/${paidBill.id}/paid`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true, paymentDetails }) });
+      const payload = await response.json();
+      setStatements(current => current.map(row => row.id === payload.statement.id ? { ...row, ...payload.statement } : row));
+      if (saved?.id === payload.statement.id) setSaved(payload.statement);
+      setPaidBill(null); setClientLink(''); setNotice({ text: payload.message });
+      try { window.localStorage.setItem('zerooneBillingPaymentUpdated', String(Date.now())); } catch { /* Same-tab refresh remains available. */ }
+      window.dispatchEvent(new Event('billing-payment-updated'));
+    } catch (error) { setNotice({ error: true, text: error.message }); setPaidBill(null); }
+    finally { setBusy(false); }
+  }
+  const [billingClients,setBillingClients]=useState([]),[clientFilter,setClientFilter]=useState(''),[month,setMonth]=useState(client ? '' : (/^\d{4}-(0[1-9]|1[0-2])$/.test(new URLSearchParams(window.location.search).get('period') || '') ? new URLSearchParams(window.location.search).get('period') : today().slice(0,7)));
+  const [linkBill,setLinkBill]=useState(null),[linkTargets,setLinkTargets]=useState({});
+  const [statements, setStatements] = useState(() => reviewStatement ? [reviewStatement] : []);
+  const [loading, setLoading] = useState(!reviewStatement);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -26,19 +70,15 @@ export default function BillingPanel({ token }) {
   const [selectedIds, setSelectedIds] = useState([]);
   const [deleteSelection, setDeleteSelection] = useState(null);
   const selectAll = useRef(null);
-  const selectedStatements = statements.filter(row => selectedIds.includes(row.id));
-  useEffect(() => { setSelectedIds([]); }, [page, query]);
-  useEffect(() => { if (selectAll.current) selectAll.current.indeterminate = selectedStatements.length > 0 && selectedStatements.length < statements.length; }, [selectedStatements.length, statements.length, loading]);
+  const deletableStatements = statements.filter(canDeliver);
+  const selectedStatements = deletableStatements.filter(row => selectedIds.includes(row.id));
+  useEffect(() => { setSelectedIds([]); }, [page, query, month, clientFilter]);
+  useEffect(() => { if (selectAll.current) selectAll.current.indeterminate = selectedStatements.length > 0 && selectedStatements.length < deletableStatements.length; }, [selectedStatements.length, deletableStatements.length, loading]);
   const dialog = useRef(null);
   const [clientLink, setClientLink] = useState('');
   const [emailDraft, setEmailDraft] = useState(null);
   const emailDialog = useRef(null);
   const isEmailOpen = Boolean(emailDraft);
-  const manual = form.kind === 'manual';
-  const subtotal = form.items.reduce((sum, item) => sum + Math.round(Number(item.quantity) * Math.round(Number(item.unitPrice) * 100)), 0) / 100;
-  const selected = subscriptions.find(row => String(row.id) === String(form.quotationId));
-  const statementTotal = manual ? subtotal : Number(posBillingRate(selected, form.period, form.issuedOn));
-  const totalDue = (Math.round(statementTotal * 100) - Math.round(Number(form.advancePayment || 0) * 100)) / 100;
   const money = (value, currency) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: currency || 'PHP' }).format(value);
   const request = useCallback(async (path, options = {}) => {
     const response = await fetch(`${getApiBaseUrl()}/api/admin/billing${path}`, { ...options, headers: { Authorization: `Bearer ${token}`, ...(options.headers || {}) } });
@@ -46,13 +86,14 @@ export default function BillingPanel({ token }) {
     return response;
   }, [token]);
   useEffect(() => {
+    if (reviewStatement) return undefined;
     const controller = new AbortController(); setLoading(true);
-    Promise.all([request('/subscriptions', { signal: controller.signal }).then(res => res.json()), request(`?page=${page}&search=${encodeURIComponent(query)}`, { signal: controller.signal }).then(res => res.json())])
-      .then(([clients, bills]) => { if (!controller.signal.aborted) { setSubscriptions(clients.subscriptions); setStatements(bills.statements); setTotal(bills.total); setSelectedIds(current => current.filter(id => bills.statements.some(row => row.id === id))); } })
+    Promise.all([request('/clients', { signal: controller.signal }).then(res => res.json()), request(`?page=${page}&search=${encodeURIComponent(query)}&period=${month}&clientId=${client?.id||clientFilter}`, { signal: controller.signal }).then(res => res.json())])
+      .then(([clients, bills]) => { if (!controller.signal.aborted) { setBillingClients(clients.clients||[]); setStatements(bills.statements); setTotal(bills.total); setSelectedIds(current => current.filter(id => bills.statements.some(row => row.id === id))); } })
       .catch(error => { if (!controller.signal.aborted) setNotice({ error: true, text: error.message }); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [request, page, query, revision]);
+  }, [request, page, query, revision,month,client?.id,clientFilter,reviewStatement]);
   useEffect(() => {
     if (!preview) return undefined;
     const element = dialog.current; const focus = document.activeElement; element.showModal();
@@ -71,13 +112,18 @@ export default function BillingPanel({ token }) {
     try {
       const response = await request(`/${emailDraft.bill.id}/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipient: emailDraft.recipient, cc: emailDraft.cc, note: emailDraft.note, previousSentAt: emailDraft.bill.emailSentAt || null }) });
       const payload = await response.json();
-      setStatements(current => current.map(row => row.id === payload.statement.id ? payload.statement : row));
+      setStatements(current => current.map(row => row.id === payload.statement.id ? {...row,...payload.statement} : row));
       if (saved?.id === payload.statement.id) setSaved(payload.statement);
       setEmailDraft(null); setNotice({ text: payload.message });
+      window.dispatchEvent(new Event('billing-payment-updated'));
+      if (window.history.state?.projectBillingBillId === payload.statement.id) {
+        returnFromProjectBilling(payload.message || 'Billing statement submitted.');
+      }
     } catch (error) { setNotice({ error: true, text: error.message }); setEmailDraft(current => ({ ...current, error: error.message })); }
     finally { setBusy(false); }
   }
   function onBillingDeleted(payload) {
+    window.dispatchEvent(new Event('billing-payment-updated'));
     setDeleteSelection(null); setSelectedIds([]); setClientLink('');
     setStatements(current => current.filter(row => !payload.deletedIds.includes(row.id)));
     setTotal(current => Math.max(0, current - payload.deletedIds.length));
@@ -86,21 +132,14 @@ export default function BillingPanel({ token }) {
     if (page > 1 && payload.deletedIds.length === statements.length) setPage(current => current - 1);
     else setRevision(current => current + 1);
   }
-  function update(key, value) { setForm(current => ({ ...current, [key]: value })); }
-  async function generate(event) {
-    event.preventDefault(); setBusy(true); setNotice(null); setSaved(null);
-    try {
-      const response = await request('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(manual ? form : { ...form, kind: 'subscription' }) });
-      const payload = await response.json(); setSaved(payload.statement); setNotice({ text: payload.message }); setRevision(value => value + 1);
-    } catch (error) { setNotice({ error: true, text: error.message }); } finally { setBusy(false); }
-  }
   async function share(bill, disable = false) {
     setBusy(true); setNotice(null);
     try {
       const response = await request(`/${bill.id}/share`, { method: disable ? 'DELETE' : 'POST' });
       const payload = await response.json();
-      setStatements(current => current.map(row => row.id === bill.id ? payload.statement : row));
+      setStatements(current => current.map(row => row.id === bill.id ? {...row,...payload.statement} : row));
       if (saved?.id === bill.id) setSaved(payload.statement);
+      window.dispatchEvent(new Event('billing-payment-updated'));
       if (disable) { setClientLink(''); setNotice({ text: 'Client link disabled.' }); }
       else {
         const url = new URL(payload.statement.sharePath.replace(/^\/api/, '').replace(/\/pdf$/, ''), window.location.origin).href;
@@ -109,6 +148,11 @@ export default function BillingPanel({ token }) {
         catch { setNotice({ text: 'Client billing link ready. Copy the link below to send it to your client.' }); }
       }
     } catch (error) { setNotice({ error: true, text: error.message }); } finally { setBusy(false); }
+  }
+  async function linkExisting() {
+    if(busy)return;setBusy(true);
+    try { const response=await request(`/${linkBill.id}/client`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({clientId:linkBill.targetClientId,confirmed:true})});const payload=await response.json();setNotice({text:payload.message});setLinkBill(null);setRevision(value=>value+1);window.dispatchEvent(new Event('billing-payment-updated')); }
+    catch(error){setNotice({error:true,text:error.message});setLinkBill(null);}finally{setBusy(false);}
   }
   async function pdf(bill, view = false) {
     setBusy(true); setNotice(null);
@@ -119,36 +163,30 @@ export default function BillingPanel({ token }) {
     } catch (error) { setNotice({ error: true, text: error.message }); } finally { setBusy(false); }
   }
   return <section className="grid gap-6" aria-label="Billing statements">
-    <div><h2 className="text-2xl font-bold">Client billing statements</h2><p className="mt-2 text-sm leading-6 text-slate-600">Create a manual statement for your client, or bill an accepted monthly subscription. Preview the PDF and copy a client link to send it.</p></div>
-    <label className="grid max-w-sm gap-2 text-sm font-bold text-slate-700">Billing type<select className={field} value={form.kind} onChange={event => update('kind', event.target.value)}><option value="manual">Manual billing statement</option><option value="subscription">Monthly subscription billing</option></select></label>
+    {projectBilling && <ProjectBillingDialog token={token} {...projectBilling} onClose={cancelProjectBilling} onGenerated={projectBillGenerated} />}
+    {!reviewStatement && <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-2xl font-bold">{client?'Client billing & reminders':'Monthly billing statements'}</h2><p className="mt-2 text-sm leading-6 text-slate-600">{client?'Create statements and review this client’s billing history.':'Monthly billing statements and payment reminders for registered clients. Add the client in the Client section before creating billing.'}</p></div>{!client&&<div className="flex flex-wrap gap-3"><button type="button" className={primary} aria-expanded={creating} onClick={()=>setCreating(value=>!value)}>{creating?'Close Billing Form':'Create Billing'}</button><a className={secondary} href={clientFilter?billingClients.find(c=>c.id===clientFilter)?.recordPath||'/admin/clients':'/admin/clients/add'}>{clientFilter?'Open Client Billing':'Add Client'}</a></div>}</div>}
+    {paidBill && <BillingPaymentDialog key={paidBill.id} bill={paidBill} busy={busy} onCancel={() => { if (!busy) setPaidBill(null); }} onConfirm={markPaid} />}
+    <ConfirmModal isOpen={Boolean(linkBill)} title="Link existing billing statement" message={`Link ${linkBill?.reference || ''} to ${billingClients.find(c=>c.id===linkBill?.targetClientId)?.clientName || ''}? Verify this is the correct client. The original statement and amount will be preserved.`} confirmLabel="Link Statement" onCancel={()=>{if(!busy)setLinkBill(null);}} onConfirm={linkExisting}/>
+    {!reviewStatement&&!client&&<div className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2"><label className="grid gap-2 text-sm font-bold">Billing month<input className={field} type="month" value={month} onChange={e=>{setMonth(e.target.value);setPage(1);}}/></label><label className="grid gap-2 text-sm font-bold">Registered client<select className={field} value={clientFilter} onChange={e=>{setClientFilter(e.target.value);setPage(1);}}><option value="">All registered clients</option>{billingClients.map(c=><option key={c.id} value={c.id}>{c.clientName}</option>)}</select></label><button className={secondary} type="button" onClick={()=>{setMonth('');setPage(1);}}>Show All Months</button><p className="text-sm text-slate-500">Select a registered client to open their billing setup, milestone reminders, or monthly statements.</p></div>}
+    {!client&&creating&&<RegisteredClientBilling token={token} clients={billingClients} onGenerated={payload=>{setSaved(payload.statement);setNotice({text:payload.message});setMonth(payload.statement.period);setPage(1);setQuery('');setSearch('');setClientFilter('');setRevision(value=>value+1);window.dispatchEvent(new Event('billing-payment-updated'));}}/>}
+    {client&&<><ClientBillingSetup client={client} token={token} onSaved={onProfileSaved}/><ClientBillGenerator key={client.id+JSON.stringify(client.billingProfile)} token={token} client={client} sources={sources} onGenerated={payload=>{setSaved(payload.statement);setNotice({text:payload.message});setRevision(v=>v+1);window.dispatchEvent(new Event('billing-payment-updated'));}}/></>}
     {notice && <div role={notice.error ? 'alert' : 'status'} className={`rounded-lg p-4 text-sm ${notice.error ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>{notice.text}{notice.text.includes('session has expired') && <a href="/admin/login" className="ml-3 underline">Sign in again</a>}</div>}
     {clientLink && <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4"><label className="text-sm font-bold" htmlFor="billing-client-link">Client billing link</label><input id="billing-client-link" className={field} readOnly value={clientLink} onFocus={event => event.target.select()} /><a className="text-sm font-bold text-[#514568] underline" href={clientLink} target="_blank" rel="noreferrer">Open client billing</a><p className="text-xs text-slate-500">Anyone with this link can view this statement without signing in.</p></div>}
-    {saved && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4"><strong>{saved.reference}</strong><button className={secondary} type="button" disabled={busy} onClick={() => pdf(saved)}>Download Latest Bill</button><button className={secondary} type="button" disabled={busy} onClick={() => pdf(saved, true)}>Preview Latest Bill</button><button className={secondary} type="button" disabled={busy} onClick={() => share(saved)}>Copy Client Link</button><button className={primary} type="button" disabled={busy} onClick={() => composeEmail(saved)}>Send to Client</button></div>}
-    <form className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" onSubmit={generate}><div className="flex flex-wrap items-center justify-between gap-4"><h3 className="text-lg font-bold">Generate billing statement</h3><img src={quotationLogo} alt="ZeroOne Information Technology Inc." className="h-14 w-auto object-contain" /></div>
-      <fieldset disabled={busy || loading} className="mt-5 grid gap-5 disabled:opacity-60">
-        {manual ? <>
-          <div className="grid gap-4 sm:grid-cols-2">{[['clientName', 'Client name', true], ['clientCompany', 'Client company (optional)', false], ['clientEmail', 'Client email (optional)', false], ['title', 'Statement title / project', true], ['clientAddress', 'Client address (optional)', false]].map(([key, label, required]) => <label className="grid gap-2 text-sm font-bold text-slate-700" key={key}>{label}<input className={field} type={key === 'clientEmail' ? 'email' : 'text'} required={required} maxLength={key === 'clientAddress' ? 1000 : key === 'title' ? 240 : 180} value={form[key]} onChange={event => update(key, event.target.value)} /></label>)}</div>
-          <div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-2 text-sm font-bold text-slate-700">Currency<select className={field} value={form.currency} onChange={event => update('currency', event.target.value)}>{['PHP', 'USD', 'EUR', 'GBP', 'AUD', 'CAD', 'SGD'].map(code => <option key={code}>{code}</option>)}</select></label><p className="self-end rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Non-VAT billing · No VAT added</p></div>
-          <div className="grid gap-4">{form.items.map((item, index) => <div key={index} className="grid gap-3 rounded-lg border border-slate-200 p-4 sm:grid-cols-[2fr_1fr_1fr_auto]">{[['description', 'Description', 'text'], ['quantity', 'Quantity', 'number'], ['unitPrice', 'Unit price', 'number']].map(([key, label, type]) => <label className="grid gap-2 text-sm font-bold text-slate-700" key={key}>{label} {index + 1}<input className={field} type={type} required maxLength={key === 'description' ? 1000 : undefined} min={key === 'quantity' ? '0.001' : key === 'unitPrice' ? '0' : undefined} step={key === 'quantity' ? '0.001' : key === 'unitPrice' ? '0.01' : undefined} value={item[key]} onChange={event => update('items', form.items.map((row, i) => i === index ? { ...row, [key]: event.target.value } : row))} /></label>)}<button className={`${secondary} self-end`} type="button" disabled={form.items.length === 1} onClick={() => update('items', form.items.filter((_, i) => i !== index))} aria-label={`Remove item ${index + 1}`}>Remove</button></div>)}</div>
-          <button className={`${secondary} justify-self-start`} type="button" disabled={form.items.length >= 50} onClick={() => update('items', [...form.items, { description: '', quantity: 1, unitPrice: '' }])}>Add Item</button>
-          <label className="grid gap-2 text-sm font-bold text-slate-700">Payment instructions<textarea className={field} rows={4} maxLength={5000} placeholder={form.currency === 'USD' ? 'Leave blank to use the AUB Dollar Savings Account, 310-19-000104-1, Swift code AUBKPHMM' : 'Leave blank to use the standard company payment instructions'} value={form.paymentInstructions} onChange={event => update('paymentInstructions', event.target.value)} /></label>
-        </> : <>
-        <label className="grid gap-2 text-sm font-bold text-slate-700">Subscription client<select className={field} required value={form.quotationId} onChange={event => { const client = subscriptions.find(row => String(row.id) === event.target.value); setForm(current => ({ ...current, quotationId: event.target.value, goLiveOn: client?.goLiveOn || '' })); }}><option value="">Choose an accepted subscription</option>{subscriptions.map(row => <option key={row.id} value={row.id}>{row.clientName} — {row.title} ({row.reference})</option>)}</select></label>
-        {!loading && !subscriptions.length && <p className="text-sm text-slate-500">No eligible subscriptions yet. The subscription must have monthly recurring charges, an accepted quotation, and a signed contract.</p>}
-        {selected && <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm"><p className="font-bold">{selected.clientName} · {money(statementTotal, selected.currency)} / month</p><p className="mt-1 text-slate-500">{selected.clientEmail || 'No client email recorded'}{selected.lastBilledPeriod ? ` · Last billed: ${selected.lastBilledPeriod}` : ' · Not yet billed'}</p></div>}
-        </>}
-        <div className="grid gap-4 sm:grid-cols-2">{!manual && <label className="grid gap-2 text-sm font-bold text-slate-700">System go-live date<input className={field} type="date" required max={today()} readOnly={Boolean(selected?.goLiveOn)} value={form.goLiveOn} onChange={event => update('goLiveOn', event.target.value)} /></label>}<label className="grid gap-2 text-sm font-bold text-slate-700">Billing month<input className={field} type="month" required min={!manual ? form.goLiveOn?.slice(0, 7) || undefined : undefined} value={form.period} onChange={event => update('period', event.target.value)} /></label><label className="grid gap-2 text-sm font-bold text-slate-700">Billing issue date<input className={field} type="date" required value={form.issuedOn} onChange={event => update('issuedOn', event.target.value)} /></label><label className="grid gap-2 text-sm font-bold text-slate-700">Payment due date<input className={field} type="date" required min={form.issuedOn} value={form.dueOn} onChange={event => update('dueOn', event.target.value)} /></label></div>
-        <div className="grid gap-4 sm:grid-cols-2"><label className="grid gap-2 text-sm font-bold text-slate-700">Advance payment / deduction<input className={field} type="number" min="0" max={statementTotal} step="0.01" value={form.advancePayment} onChange={event => update('advancePayment', event.target.value)} /></label><label className="grid gap-2 text-sm font-bold text-slate-700">Deduction details (optional)<input className={field} maxLength={500} placeholder="e.g. Advance payment received" value={form.deductionNote} onChange={event => update('deductionNote', event.target.value)} /></label></div>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-5"><p className="text-sm font-bold text-slate-500">SUMMARY</p><div className="mt-3 flex justify-between gap-3 text-sm"><span>{manual ? 'Subtotal' : 'Statement total'}</span><span>{money(statementTotal, manual ? form.currency : selected?.currency)}</span></div>{Number(form.advancePayment) > 0 && <div className="mt-3 flex justify-between gap-3 text-sm"><span>Less: Advance payment / deduction</span><span>−{money(form.advancePayment, manual ? form.currency : selected?.currency)}</span></div>}<p className="mt-4 border-t border-slate-200 pt-4 text-lg font-bold">Total Amount Due: <output aria-label="Billing total">{money(totalDue, manual ? form.currency : selected?.currency)}</output></p></div>
-        <label className="grid gap-2 text-sm font-bold text-slate-700">Billing notes (optional)<textarea className={field} rows={3} maxLength={5000} value={form.notes} onChange={event => update('notes', event.target.value)} /></label>
-        {!manual && <p className="text-xs leading-5 text-slate-500">Each statement bills the full agreed monthly amount; there is no automatic proration. Only one statement can be saved per subscription per month. The go-live date is kept after the first bill. POS statements use the signed rate effective in the selected billing month, as of the issue date (or the month boundary when issuing outside that month).</p>}
-        <button className={`${primary} justify-self-start`} type="submit" disabled={!manual && !selected}>{busy ? 'Please wait…' : 'Generate Billing'}</button>
-      </fieldset>
-    </form>
-    <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-6" aria-label="Saved billing statements"><div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-bold">Billing history</h3><button className="rounded-lg border border-rose-200 bg-white px-4 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-40" type="button" disabled={busy || loading || !selectedStatements.length} onClick={() => setDeleteSelection(selectedStatements)}>Delete Selected{selectedStatements.length ? ` (${selectedStatements.length})` : ''}</button></div>
-      <form className="my-4 flex gap-3" onSubmit={event => { event.preventDefault(); setPage(1); setQuery(search); }}><label className="sr-only" htmlFor="billing-search">Search billing</label><input id="billing-search" className={field} value={search} onChange={event => setSearch(event.target.value)} placeholder="Client, project, or billing month" maxLength={180} /><button className={secondary}>Search</button></form>
-      {loading ? <p role="status">Loading billing…</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-3 py-4"><input ref={selectAll} type="checkbox" aria-label="Select all billing statements on this page" disabled={busy || !statements.length} checked={Boolean(statements.length) && selectedStatements.length === statements.length} onChange={event => setSelectedIds(event.target.checked ? statements.map(row => row.id) : [])} /></th>{['Reference / client', 'Billing month', 'Due date', 'Amount due', 'Actions'].map(label => <th className="px-3 py-4" key={label}>{label}</th>)}</tr></thead><tbody>{statements.map(bill => <tr key={bill.id} className="border-b border-slate-100"><td className="px-3 py-4"><input type="checkbox" aria-label={`Select ${bill.reference}`} disabled={busy} checked={selectedIds.includes(bill.id)} onChange={event => setSelectedIds(current => event.target.checked ? [...current, bill.id] : current.filter(id => id !== bill.id))} /></td><td className="px-3 py-4"><p className="font-bold text-[#514568]">{bill.reference}</p><p className="mt-1">{bill.document.clientName}</p><p className="mt-1 text-xs text-slate-500">{bill.document.title}</p>{bill.emailSentAt && <p className="mt-2 text-xs text-slate-500">Email submitted to {bill.emailSentTo}<br />{new Date(bill.emailSentAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })} (Manila)</p>}</td><td className="px-3 py-4">{bill.period}</td><td className="px-3 py-4">{bill.document.dueOn}</td><td className="whitespace-nowrap px-3 py-4 font-bold">{money(bill.document.amountDue ?? bill.document.total, bill.document.currency)}</td><td className="px-3 py-4"><div className="flex flex-wrap gap-2"><button className={secondary} type="button" disabled={busy} onClick={() => pdf(bill, true)}>Preview</button><button className={secondary} type="button" disabled={busy} onClick={() => pdf(bill)}>Download PDF</button><button className={secondary} type="button" disabled={busy} onClick={() => share(bill)}>Copy Client Link</button><button className={secondary} type="button" disabled={busy} onClick={() => composeEmail(bill)}>Send to Client</button><button className="rounded-lg border border-rose-200 px-4 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-40" type="button" disabled={busy} onClick={() => setDeleteSelection([bill])} aria-label={`Delete ${bill.reference}`}>Delete</button>{bill.sharePath && <button className={secondary} type="button" disabled={busy} onClick={() => share(bill, true)}>Disable Link</button>}</div></td></tr>)}{!statements.length && <tr><td colSpan={6} className="py-8 text-center text-slate-500">No billing statements found.</td></tr>}</tbody></table></div>}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500"><span>{total} billing statements · Page {page}</span><div className="flex gap-2"><button className={secondary} type="button" disabled={loading || page === 1} onClick={() => setPage(value => value - 1)}>Previous</button><button className={secondary} type="button" disabled={loading || page * 20 >= total} onClick={() => setPage(value => value + 1)}>Next</button></div></div>
+    {saved && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4"><strong>{saved.reference}</strong><button className={secondary} type="button" disabled={busy} onClick={() => pdf(saved)}>Download Latest Bill</button><button className={secondary} type="button" disabled={busy} onClick={() => pdf(saved, true)}>Preview Latest Bill</button>{canDeliver(saved) && <><button className={secondary} type="button" disabled={busy || !canDeliver(saved)} title={!canDeliver(saved) ? 'Unavailable after the due date or once paid' : undefined} onClick={() => share(saved)}>Copy Client Link</button><button className={primary} type="button" disabled={busy || !canDeliver(saved)} title={!canDeliver(saved) ? 'Unavailable after the due date or once paid' : undefined} onClick={() => composeEmail(saved)}>Send to Client</button></>}{window.history.state?.projectBillingProjectId &&
+      <button className={secondary} type="button" disabled={busy} onClick={() => returnFromProjectBilling()}>Back to Project</button>}</div>}
+    <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-6" aria-label="Saved billing statements"><div className="workspace-panel-band workspace-inset-band flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-bold">{reviewStatement ? 'Statement details' : client ? 'Billing history' : 'Statements for the selected month'}</h3>{!reviewStatement && deletableStatements.length > 0 && <button className="rounded-lg border border-rose-200 bg-white px-4 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-40" type="button" disabled={busy || loading || !selectedStatements.length} onClick={() => setDeleteSelection(selectedStatements)}>Delete Selected{selectedStatements.length ? ` (${selectedStatements.length})` : ''}</button>}</div>
+      {!reviewStatement && <form className="my-4 flex gap-3" onSubmit={event => { event.preventDefault(); setPage(1); setQuery(search); }}><label className="sr-only" htmlFor="billing-search">Search billing</label><input id="billing-search" className={field} value={search} onChange={event => setSearch(event.target.value)} placeholder="Client, project, or billing month" maxLength={180} /><button className={secondary}>Search</button></form>}
+      {loading ? <p role="status">Loading billing…</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b bg-slate-50 text-xs uppercase text-slate-500"><tr>{!reviewStatement && <th className="px-3 py-4">{deletableStatements.length > 0 && <input ref={selectAll} type="checkbox" aria-label="Select all billing statements on this page" disabled={busy} checked={selectedStatements.length === deletableStatements.length} onChange={event => setSelectedIds(event.target.checked ? deletableStatements.map(row => row.id) : [])} />}</th>}{['Reference / client', 'Billing month', 'Due date', 'Amount due', 'Actions'].map(label => <th className="px-3 py-4" key={label}>{label}</th>)}</tr></thead><tbody>{statements.map(bill => <tr key={bill.id} className="border-b border-slate-100">{!reviewStatement && <td className="px-3 py-4">{canDeliver(bill) && <input type="checkbox" aria-label={`Select ${bill.reference}`} disabled={busy} checked={selectedIds.includes(bill.id)} onChange={event => setSelectedIds(current => event.target.checked ? [...current, bill.id] : current.filter(id => id !== bill.id))} />}</td>}<td className="px-3 py-4"><p className="font-bold text-[#514568]">{bill.reference}</p><p className="mt-1">{bill.document.clientName}</p><p className="mt-1 text-xs text-slate-500">{bill.document.title}</p>{bill.emailSentAt && <p className="mt-2 text-xs text-slate-500">Email submitted to {bill.emailSentTo}<br />{new Date(bill.emailSentAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })} (Manila)</p>}</td><td className="px-3 py-4">{bill.period}</td><td className="px-3 py-4">{bill.document.dueOn}<p className={`mt-2 text-xs font-bold ${bill.paidAt ? 'text-emerald-700' : 'text-rose-700'}`}>{billingStatus(bill, new Date(`${clockDate}T12:00:00+08:00`)).label}</p>{bill.paymentDetails && <p className="mt-1 text-xs text-slate-600">{bill.paymentDetails.paymentMode === 'bank' ? 'Bank' : 'Cash'} · {bill.paymentDetails.paymentDate}<br />Reference: {bill.paymentDetails.reference}{bill.paymentDetails.bankName && <><br />{bill.paymentDetails.bankName}</>}{Number(bill.paymentDetails.processingFee) > 0 && <><br />{bill.paymentDetails.feeProvider} fee: {money(bill.paymentDetails.processingFee, bill.document.currency)}<br />Net received: {money((Math.round(Number(bill.document.amountDue ?? bill.document.total) * 100) - Math.round(Number(bill.paymentDetails.processingFee) * 100)) / 100, bill.document.currency)}</>}</p>}{bill.paidAt && <p className="mt-1 text-xs text-slate-500">Recorded {new Date(bill.paidAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })} (Manila)</p>}</td><td className="whitespace-nowrap px-3 py-4 font-bold">{money(bill.document.amountDue ?? bill.document.total, bill.document.currency)}</td><td className="px-3 py-4"><div className="flex flex-wrap gap-2">{!reviewStatement&&!client&&!bill.clientId&&!bill.quotationId&&<><select className={field} aria-label={`Client for ${bill.reference}`} value={linkTargets[bill.id]||''} onChange={event=>setLinkTargets(current=>({...current,[bill.id]:event.target.value}))}><option value="">Select client for existing statement</option>{billingClients.map(c=><option key={c.id} value={c.id}>{c.clientName}</option>)}</select><button className={secondary} type="button" disabled={busy||!linkTargets[bill.id]} title="Link this existing statement to its registered client" onClick={()=>setLinkBill({...bill,targetClientId:linkTargets[bill.id]})}>Link to Selected Client</button></>}{!reviewStatement&&!client&&bill.clientId&&<a className={secondary} href={`/admin/clients?type=${bill.clientType||billingClients.find(c=>c.id===bill.clientId)?.type||bill.document.businessModel||'subscription'}&client=${bill.clientId}`}>View Client Record</a>}<button className={secondary} type="button" disabled={busy} onClick={() => pdf(bill, true)}>Preview</button><button className={secondary} type="button" disabled={busy} onClick={() => pdf(bill)}>Download PDF</button>{!reviewStatement && canDeliver(bill) && <><button className={secondary} type="button" disabled={busy || !canDeliver(bill)} title={!canDeliver(bill) ? 'Unavailable after the due date or once paid' : undefined} onClick={() => share(bill)}>Copy Client Link</button><button className={secondary} type="button" disabled={busy || !canDeliver(bill)} title={!canDeliver(bill) ? 'Unavailable after the due date or once paid' : undefined} onClick={() => composeEmail(bill)}>Send to Client</button></>}{!reviewStatement && canDeliver(bill) && <button className="rounded-lg border border-rose-200 px-4 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-40" type="button" disabled={busy} onClick={() => setDeleteSelection([bill])} aria-label={`Delete ${bill.reference}`}>Delete</button>}{!bill.paidAt && <button className={secondary} type="button" disabled={busy} onClick={() => setPaidBill(bill)}>Mark as Paid</button>}{bill.paidAt && !bill.paymentDetails && <button className={secondary} type="button" disabled={busy} onClick={() => setPaidBill(bill)}>Add Payment Details</button>}{!reviewStatement && bill.sharePath && canDeliver(bill) && <button className={secondary} type="button" disabled={busy} onClick={() => share(bill, true)}>Disable Link</button>}</div></td></tr>)}{!statements.length && <tr><td colSpan={reviewStatement ? 5 : 6} className="py-8 text-center text-slate-500">No billing statements found.</td></tr>}</tbody></table></div>}
+      {reviewStatement?.document.items?.length > 0 && <div className="mt-4">
+        <h4 className="text-sm font-bold">Billing items</h4>
+        <ul className="divide-y divide-slate-200">
+          {reviewStatement.document.items.map((item, index) => <li key={index} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+            <span>{item.description}</span>
+            <span>{money(item.amount, reviewStatement.document.currency)}</span>
+          </li>)}
+        </ul>
+      </div>}
+      {!reviewStatement && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500"><span>{total} billing statements · Page {page}</span><div className="flex gap-2"><button className={secondary} type="button" disabled={loading || page === 1} onClick={() => setPage(value => value - 1)}>Previous</button><button className={secondary} type="button" disabled={loading || page * 20 >= total} onClick={() => setPage(value => value + 1)}>Next</button></div></div>}
     </section>
     {deleteSelection && <BillingDeleteDialog token={token} statements={deleteSelection} onClose={() => setDeleteSelection(null)} onDeleted={onBillingDeleted} />}
     {emailDraft && <dialog ref={emailDialog} aria-label="Send billing statement" className="fixed inset-0 m-auto w-[94vw] max-w-xl rounded-xl border border-slate-200 bg-white p-6 text-slate-950 shadow-xl backdrop:bg-slate-950/60" onCancel={event => { event.preventDefault(); if (!busy) setEmailDraft(null); }}>

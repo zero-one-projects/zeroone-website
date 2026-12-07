@@ -1,4 +1,6 @@
+import BusinessModelSummary from './BusinessModelSummary';
 import ElectronicAcceptanceTerms from './ElectronicAcceptanceTerms';
+import DevelopmentSummary from './DevelopmentSummary';
 import ContractPartiesSummary from './ContractPartiesSummary';
 import PosUpgradeTerms from './PosUpgradeTerms';
 import HardwareTerms from './HardwareTerms';
@@ -20,6 +22,6 @@ function DefaultContractReview({ document, reference }) {
 }
 
 export default function ContractReview({ document, reference, shareToken, adminToken }) {
-  if (document.contractSource === 'pdf' && document.contractPdf) return <><ElectronicAcceptanceTerms document={document} />{document.quoteType === 'pos' && <ContractPartiesSummary document={document} />}<PosUpgradeTerms document={document} />{document.quoteType === 'pos' && <PosContractSummary document={document} reference={reference} />}<HardwareTerms document={document} /><PdfContractView url={adminToken ? `${getApiBaseUrl()}/api/admin/contracts/files/${document.contractPdf.id}` : `${getApiBaseUrl()}/api/quotations/${encodeURIComponent(shareToken)}/contract-pdf`} token={adminToken} title="PDF contract to review" /></>;
+  if (document.contractSource === 'pdf' && document.contractPdf) return <><BusinessModelSummary document={document} /><DevelopmentSummary document={document} /><ElectronicAcceptanceTerms document={document} />{document.quoteType === 'pos' && <ContractPartiesSummary document={document} />}<PosUpgradeTerms document={document} />{document.quoteType === 'pos' && <PosContractSummary document={document} reference={reference} />}<HardwareTerms document={document} /><PdfContractView url={adminToken ? `${getApiBaseUrl()}/api/admin/contracts/files/${document.contractPdf.id}` : `${getApiBaseUrl()}/api/quotations/${encodeURIComponent(shareToken)}/contract-pdf`} token={adminToken} title="PDF contract to review" /></>;
   return <DefaultContractReview document={document} reference={reference} />;
 }

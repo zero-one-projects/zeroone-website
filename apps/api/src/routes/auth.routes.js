@@ -21,6 +21,8 @@ function getJwtSecret() {
   return process.env.JWT_SECRET;
 }
 
+router.get('/me', require('../middleware/auth').requireAuth, (req,res) => res.json({ user: { id:req.account.id,name:req.account.name,email:req.account.email,role:req.account.role,roleName:req.user.ownerKey || roleLabels[req.account.role],ownerKey:req.user.ownerKey }, permissions:req.permissions }));
+
 router.post('/login', async (req, res, next) => {
   try {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';

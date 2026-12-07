@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiBaseUrl } from '../utils/apiBaseUrl';
+import { starterContract } from '../utils/businessModels.mjs';
 import { newQuotation } from '../utils/quotation';
 import { openContractPreview } from '../utils/printContract';
 
-export const contractTypes = { project: 'One-time payment', subscription: 'Custom subscription', pos: 'Cloud-Based POS System', sync_court: 'Sync Court Subscription' };
+export const contractTypes = { hybrid: 'Hybrid Solutions', project: 'Custom Development', subscription: 'Custom Subscription System', pos: 'Cloud-Based POS System', sync_court: 'Sync Court Subscription' };
 const secondary = 'rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-[#514568] disabled:opacity-40';
 const primary = 'admin-brand-surface rounded-lg px-4 py-2.5 text-sm font-bold disabled:opacity-40';
 
@@ -32,7 +33,7 @@ export default function ContractsPanel({ token }) {
   }, []);
   function load(payload, selectedType) {
     setLoaded(true);
-    setTemplates(payload.templates || {}); setFormats(payload.formats || {}); setContracts(payload.contracts || {});
+    setTemplates({ ...payload.templates, subscription: payload.templates?.subscription || starterContract('subscription'), sync_court: payload.templates?.sync_court || starterContract('sync_court') }); setFormats(payload.formats || {}); setContracts(payload.contracts || {});
   }
   useEffect(() => {
     const controller = new AbortController(); setLoading(true);
@@ -89,7 +90,7 @@ export default function ContractsPanel({ token }) {
   }
   async function preview() {
     setPreviewing(true); setNotice(null);
-    try { await openContractPreview({ ...newQuotation(), quoteType: type, title: contractTypes[type], items: [], contractText: templates[type], contractStyle: formats[type] }, 'TEMPLATE PREVIEW', { templatePreview: true, subtitle: 'Saved default contract.' }); }
+    try { await openContractPreview({ ...newQuotation(), quoteType: type, businessTerms: undefined, paymentMilestones: undefined, title: contractTypes[type], items: [], contractText: templates[type], contractStyle: formats[type] }, 'TEMPLATE PREVIEW', { templatePreview: true, subtitle: 'Saved default contract.' }); }
     catch (error) { setNotice({ error: true, text: error.message }); } finally { setPreviewing(false); }
   }
   return <div className="max-w-6xl">

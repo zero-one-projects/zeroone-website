@@ -39,3 +39,17 @@ test('missing subscription items do not introduce an example price or an assumed
   expect(detail('Monthly Subscription Fee')).toHaveTextContent('No recurring subscription quoted');
   expect(detail('Minimum Subscription Period')).toHaveTextContent('Based on agreed terms');
 });
+
+test('priced POS scope features fill the setup row when the setup line is zero', () => {
+  render(<PosContractSummary reference="POS-FEATURES" document={{
+    ...document, quoteType: 'pos',
+    items: document.items.map(item => item.chargeType === 'setup' ? { ...item, unitPrice: 0 } : item),
+    projectFeatures: [
+      { id: 'setup-feature', status: 'included', price: 35000 },
+      { id: 'unselected-feature', status: 'optional', selected: false, price: 1000 }
+    ]
+  }} />);
+  expect(detail('One-Time Setup & Implementation Fee')).toHaveTextContent('PHP 35,000.00');
+  expect(detail('Monthly Subscription Fee')).toHaveTextContent('PHP 1,344.00');
+  expect(detail('Additional Features')).toHaveTextContent('Inventory integration — PHP 2,500.00');
+});

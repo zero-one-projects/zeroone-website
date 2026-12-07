@@ -1,0 +1,36 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import SearchableProjectSelect from './SearchableProjectSelect';
+const projects = [{ id: 'one', clientName: 'Example Company', title: 'Custom Test' }, { id: 'two', clientName: 'Another Client', title: 'Booking System' }];
+test('filters by project or client and selects the project ID using mouse or keyboard', () => {
+ const onChange = jest.fn();
+ const { rerender } = render(<SearchableProjectSelect projects={projects} value="" onChange={onChange} />);
+ const input = screen.getByRole('combobox', { name: 'Project' });
+ fireEvent.focus(input);
+ fireEvent.change(input, { target: { value: 'custom' } });
+ expect(screen.getByRole('option', { name: 'Example Company — Custom Test' })).toBeInTheDocument();
+ expect(screen.queryByRole('option', { name: /Booking/ })).not.toBeInTheDocument();
+ expect(onChange).not.toHaveBeenCalled();
+ fireEvent.keyDown(input, { key: 'Enter' });
+ expect(onChange).toHaveBeenLastCalledWith('one');
+ rerender(<SearchableProjectSelect projects={projects} value="one" onChange={onChange} />);
+ expect(input).toHaveValue('Example Company — Custom Test');
+ fireEvent.change(input, { target: { value: 'another' } });
+ fireEvent.click(screen.getByRole('option', { name: /Another Client/ }));
+ expect(onChange).toHaveBeenLastCalledWith('two');
+ fireEvent.focus(input);
+ fireEvent.change(input, { target: { value: 'all' } });
+ fireEvent.click(screen.getByRole('option', { name: 'All projects' }));
+ expect(onChange).toHaveBeenLastCalledWith('');
+});
+test('unmatched text never changes the saved filter and Escape restores its label', () => {
+ const onChange = jest.fn();
+ render(<SearchableProjectSelect projects={projects} value="one" onChange={onChange} />);
+ const input = screen.getByRole('combobox', { name: 'Project' });
+ fireEvent.change(input, { target: { value: 'unknown' } });
+ expect(screen.getByText('No matching projects.')).toBeInTheDocument();
+ fireEvent.keyDown(input, { key: 'Enter' });
+ expect(onChange).not.toHaveBeenCalled();
+ fireEvent.keyDown(input, { key: 'Escape' });
+ expect(input).toHaveValue('Example Company — Custom Test');
+ expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+});

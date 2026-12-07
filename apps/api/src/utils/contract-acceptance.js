@@ -4,7 +4,7 @@ const { documentHash } = require('./quotation-response');
 const acceptancePolicy = { version: 2, confirmationTiming: 'after_client_signing', title: 'Electronic Acceptance and Confirmation', terms: 'The Client may electronically sign this Agreement and proceed with payment using the provided instructions. This Agreement shall become binding upon confirmation by an authorized representative of Zero One Information Technology Inc. Payment verification and confirmation shall be recorded by the Provider.' };
 const fail = (statusCode, message) => { throw Object.assign(new Error(message), { statusCode }); };
 const sha = data => crypto.createHash('sha256').update(data).digest('hex');
-function usesConfirmation(document) { return document?.quoteType === 'pos' && document.clientFlow !== 'quotation_only' && [1, 2].includes(document.acceptancePolicy?.version); }
+function usesConfirmation(document) { return (document?.quoteType === 'pos' || require('../../../web/src/utils/developmentTerms.mjs').isDevelopment(document || {})) && document.clientFlow !== 'quotation_only' && [1, 2].includes(document.acceptancePolicy?.version); }
 function locked(row) {
   const version = documentHash(row.document);
   return Boolean((row.clientResponse?.documentHash === version && row.clientResponse.signature?.signedAt) || (row.contractState?.documentHash === version && row.contractState.clientSignedAt));
@@ -84,4 +84,4 @@ async function signedCopy(row, response, copy) {
   if (record?.signature) return storedPdf(record, copy);
   return require('./signed-contract-pdf').renderSignedContractPdf({ reference: reference(row), document: response.document || row.document, signature: response.signature });
 }
-module.exports = { acceptancePolicy, usesConfirmation, locked, state, publicState, authorizedActor, recordClientSignature, confirmProvider, recordedPdf, signedCopy };
+module.exports = { reference, acceptancePolicy, usesConfirmation, locked, state, publicState, authorizedActor, recordClientSignature, confirmProvider, recordedPdf, signedCopy };

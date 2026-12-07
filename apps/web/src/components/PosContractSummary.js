@@ -1,10 +1,11 @@
 import { quotationTotals } from '../utils/quotation';
+import { setupImplementationCents } from '../utils/developmentTerms.mjs';
 
 export default function PosContractSummary({ document, reference, templatePreview = false }) {
   const details = document.contractDetails || {};
   const totals = quotationTotals(document);
   const money = amount => templatePreview ? '' : `${document.currency} ${Number(amount).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const setupCents = document.items.reduce((sum, item, index) => sum + (item.chargeType === 'setup' ? Math.round(totals.amounts[index] * 100) : 0), 0);
+  const setupCents = setupImplementationCents(document, totals.amounts.map(amount => Math.round(amount * 100)));
   const addons = document.items.flatMap((item, index) => item.chargeType === 'addon' ? [`${item.description} — ${money(totals.amounts[index])}`] : []);
   const rows = [
     ['Client / Business Name', templatePreview ? '' : document.clientName],

@@ -1,3 +1,5 @@
+import OwnerSetupPage from './finance/OwnerSetupPage';
+import PracticeWorkspaceBanner from './components/PracticeWorkspaceBanner';
 import { useEffect, useMemo, useState } from 'react';
 import SharedBillingPage from './pages/SharedBillingPage';
 import LandingPage from './pages/LandingPage';
@@ -8,6 +10,7 @@ import AdminDashboardPage from './pages/AdminDashboardPage';
 import SharedQuotationPage from './pages/SharedQuotationPage';
 import VerificationCodePage from './pages/VerificationCodePage';
 import { getApiBaseUrl } from './utils/apiBaseUrl';
+import { projectBillingReturn } from './utils/projectBillingNavigation';
 
 const apiBaseUrl = getApiBaseUrl();
 const duplicateVisitWindowMs = 1500;
@@ -19,6 +22,22 @@ let lastTrackedVisit = {
 function getRouteFromLocation() {
   const { hash, pathname } = window.location;
   const hasAdminToken = Boolean(window.localStorage.getItem('zerooneAdminToken'));
+
+  if (/^\/admin\/master-data(?:\/(users|systems|custom-systems))?\/?$/.test(pathname)) {
+    if (!hasAdminToken) { window.history.replaceState({}, '', '/admin/login'); return {page:'admin-login',anchor:''}; }
+    return {page:'admin-master-data',anchor:'',workspaceSection:pathname.split('/')[3] || 'users'};
+  }
+  if (pathname === '/owner-setup') return { page: 'owner-setup', anchor: '' };
+  if (/^\/admin\/projects\/?$/.test(pathname)) {
+    if (!hasAdminToken) { window.history.replaceState({}, '', '/admin/login'); return { page: 'admin-login', anchor: '' }; }
+    return { page: 'admin-finance', section: 'projects', anchor: '' };
+  }
+  const workspaceRoute = pathname.match(/^\/admin\/(finance|my)(?:\/([a-z-]+))?\/?$/);
+  if (workspaceRoute) {
+    if (!hasAdminToken) { window.history.replaceState({}, '', '/admin/login'); return { page:'admin-login',anchor:'' }; }
+    const finance = workspaceRoute[1] === 'finance';
+    return { page: finance ? 'admin-finance' : 'admin-owner', section: workspaceRoute[2] || (finance ? 'flow' : 'dashboard'), anchor: '' };
+  }
 
   if (pathname === '/support') return { page: 'support', anchor: '' };
 
@@ -174,6 +193,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (route.page === 'admin-finance' && route.section === 'projects' && projectBillingReturn()) return;
     if (!route.anchor) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -223,6 +243,8 @@ function App() {
     if (route.page === 'shared-quotation') {
       return <SharedQuotationPage token={route.token} />;
     }
+    if (route.page === 'owner-setup') return <OwnerSetupPage />;
+    if (route.page === 'admin-finance' || route.page === 'admin-owner') return <AdminDashboardPage page={route.page === 'admin-finance' ? 'finance' : 'owner'} workspaceSection={route.section} />;
     if (route.page === 'admin-login') {
       return <AdminLoginPage />;
     }
@@ -238,6 +260,8 @@ function App() {
     if (route.page === 'admin-add-client') return <AdminDashboardPage page="add-client" />;
 
     if (route.page === 'admin-clients') return <AdminDashboardPage page="clients" />;
+
+    if (route.page === 'admin-master-data') return <AdminDashboardPage key={route.workspaceSection} page="master-data" workspaceSection={route.workspaceSection} />;
 
     if (route.page === 'admin-billing') return <AdminDashboardPage page="billing" />;
 
@@ -264,9 +288,9 @@ function App() {
     }
 
     return <LandingPage />;
-  }, [route.page, route.token, route.codeFragment]);
+  }, [route.page, route.token, route.codeFragment, route.section, route.workspaceSection]);
 
-  return page;
+  return <><PracticeWorkspaceBanner />{page}</>;
 }
 
 export default App;

@@ -196,7 +196,7 @@ test('layered previews preserve the supplied front and background screenshots', 
     .toHaveAttribute('src', expect.stringContaining('zeroone-pos-reports'));
 });
 
-test('client record sidebar route opens its two payment types for an authenticated admin', async () => {
+test('client record sidebar route opens the combined directory for an authenticated admin', async () => {
   const previousFetch = global.fetch;
   localStorage.setItem('zerooneAdminToken', 'client-route-test');
   window.history.pushState({}, '', '/admin/clients');
@@ -207,9 +207,8 @@ test('client record sidebar route opens its two payment types for an authenticat
     expect(screen.getByRole('button', { name: 'Clients' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('link', { name: 'Client Records' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Add Client' })).toHaveAttribute('href', '/admin/clients/add');
-    expect(screen.getByRole('tab', { name: 'Custom Subscriptions' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Custom One-time Payment' })).toBeInTheDocument();
-    expect(await screen.findByText(/No custom subscription client records found/)).toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: 'Client payment type' })).not.toBeInTheDocument();
+    expect(await screen.findByText(/No client records found/)).toBeInTheDocument();
   } finally { global.fetch = previousFetch; localStorage.removeItem('zerooneAdminToken'); }
 });
 
@@ -224,7 +223,7 @@ test.each(['/admin/billing', '/admin/quotations?tab=billing'])('opens standalone
     await screen.findByText('No billing statements found.');
     expect(screen.getByRole('link', { name: 'Billing' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Billing' })).toHaveAttribute('href', '/admin/billing');
-    expect(screen.getByRole('button', { name: 'Sales & Contract' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'Sales', exact: true })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.queryByRole('tab', { name: 'Billing' })).not.toBeInTheDocument();
     expect(window.location.pathname).toBe('/admin/billing');
   } finally {

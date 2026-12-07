@@ -1,3 +1,10 @@
+import FinanceOperationsPanel from '../finance/FinanceOperationsPanel';
+import SimpleFinanceWorkspace from '../finance/SimpleFinanceWorkspace';
+import BillingDueBadge from '../components/BillingDueBadge';
+import useBillingReminders from '../hooks/useBillingReminders';
+import MasterDataPanel from '../components/MasterDataPanel';
+import FinanceWorkspace from '../finance/FinanceWorkspace';
+import { WorkspaceNavigation } from '../finance/navigation';
 import QuotationNotifications from '../components/QuotationNotifications';
 import BillingPanel from '../components/BillingPanel';
 import ClientRecordsPanel from '../components/ClientRecordsPanel';
@@ -14,6 +21,8 @@ import Toast from '../components/Toast';
 import { companyProfile } from '../content/companyProfile';
 import { getApiBaseUrl } from '../utils/apiBaseUrl';
 import '../admin-theme.css';
+import '../sidebar-navigation.css';
+import '../admin-workspace.css';
 
 const apiBaseUrl = getApiBaseUrl();
 
@@ -183,7 +192,12 @@ function isUploadedTeamPhoto(value) {
   return typeof value === 'string' && value.startsWith('/api/uploads/team/');
 }
 
-function getAdminPageMeta(page) {
+function getAdminPageMeta(page, section) {
+  if (page === 'finance' && section === 'payouts') return { title: 'Payouts', canonicalPath: '/admin/finance/payouts' };
+  if (page === 'finance' && section === 'projects') return { title: 'Projects', canonicalPath: '/admin/projects' };
+  if (page === 'master-data') return {title:'Master Data',canonicalPath:'/admin/master-data'};
+  if (page === 'finance') return { title:'Finance & Bookkeeping',canonicalPath:'/admin/finance/flow' };
+  if (page === 'owner') return { title:'My Workspace',canonicalPath:'/admin/my/dashboard' };
   if (page === 'dashboard') {
     return {
       title: 'Admin Dashboard',
@@ -360,7 +374,7 @@ function TrafficChart({ values }) {
   const chart = createChartPath(values);
 
   return (
-    <svg className="mt-5 h-28 w-full" viewBox="0 0 360 110" preserveAspectRatio="none" aria-hidden="true">
+    <svg className="mt-3 h-16 w-full" viewBox="0 0 360 110" preserveAspectRatio="none" aria-hidden="true">
       <path d={chart.area} fill="rgba(59, 130, 246, 0.18)" />
       <polyline fill="none" points={chart.line} stroke="#1d7cff" strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" />
     </svg>
@@ -371,14 +385,14 @@ function TrafficMetricCard({ change, label, value, values }) {
   return (
     <article className="rounded-lg border border-slate-200 bg-white p-5">
       <h3 className="text-sm font-black text-slate-950">{label}</h3>
-      <p className="mt-7 text-4xl font-normal tracking-normal text-slate-950">{formatMetric(value)}</p>
+      <p className="mt-2 text-xl font-bold tabular-nums text-slate-950">{formatMetric(value)}</p>
       <p className={`mt-1 text-sm font-semibold ${getChangeClass(change)}`}>{formatPercentChange(change)}</p>
       <TrafficChart values={values} />
     </article>
   );
 }
 
-function AdminDashboardPage({ page = 'dashboard' }) {
+function AdminDashboardPage({ page = 'dashboard', workspaceSection = 'dashboard' }) {
   const [config, setConfig] = useState(emptyConfig);
   const [contentSections, setContentSections] = useState(() => getEditableSections());
   const [activeSectionId, setActiveSectionId] = useState(() => getDefaultContentSectionId(getEditableSections()));
@@ -389,11 +403,11 @@ function AdminDashboardPage({ page = 'dashboard' }) {
   const [isClientsMenuOpen, setIsClientsMenuOpen] = useState(() => ['clients', 'add-client'].includes(page));
   useEffect(() => { if (['clients', 'add-client'].includes(page)) setIsClientsMenuOpen(true); }, [page]);
   const [isSalesMenuOpen, setIsSalesMenuOpen] = useState(() =>
-    ['quotations', 'quotation-list', 'contracts', 'billing'].includes(page)
+    ['quotations', 'quotation-list', 'billing'].includes(page)
   );
 
   useEffect(() => {
-    if (['quotations', 'quotation-list', 'contracts', 'billing'].includes(page)) {
+    if (['quotations', 'quotation-list', 'billing'].includes(page)) {
       setIsSalesMenuOpen(true);
     }
   }, [page]);
@@ -418,13 +432,25 @@ function AdminDashboardPage({ page = 'dashboard' }) {
   const recentVisitorsListRef = useRef(null);
 
   const token = window.localStorage.getItem('zerooneAdminToken') || '';
-  const storedUser = JSON.parse(window.localStorage.getItem('zerooneAdminUser') || 'null');
+  const [session, setSession] = useState(null);
+  const [accessError, setAccessError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`${apiBaseUrl}/api/auth/me`, { headers:{Authorization:`Bearer ${token}`}, signal:controller.signal })
+      .then(async response => { const payload = await response.json(); if (!response.ok) throw new Error(payload.message || 'Sign in again to verify your account.'); if (!controller.signal.aborted) setSession({user:payload.user,permissions:{sales:true,companyDashboard:true,mail:true,finance:false,workspace:false,...payload.permissions}}); })
+      .catch(error => { if (!controller.signal.aborted) setAccessError(error.message); });
+    return () => controller.abort();
+  }, [token]);
+  const permissions = session?.permissions;
+  const billingReminders = useBillingReminders(token, Boolean(permissions?.sales));
+  const denied = (page === 'master-data' && !permissions?.masterData) || (page === 'finance' && !permissions?.finance && !(permissions?.financeOperations && ['accounts','reimbursements','expenses'].includes(workspaceSection))) || (page === 'owner' && !permissions?.workspace) || (permissions && ['clients','add-client','quotations','quotation-list','contracts','billing'].includes(page) && !permissions.sales) || (permissions && page === 'mail-config' && !permissions.mail);
+  const storedUser = session?.user || JSON.parse(window.localStorage.getItem('zerooneAdminUser') || 'null');
   const adminName = storedUser?.name || storedUser?.email || 'Admin';
   const adminEmail = storedUser?.email || 'zeroone-admin';
   const adminInitial = adminName.charAt(0).toUpperCase();
   const expiryStatus = getSecretExpiryStatus(config.secretExpiresAt);
   const activeSection = contentSections.find((section) => section.id === activeSectionId) || contentSections[0];
-  const adminPageMeta = getAdminPageMeta(page);
+  const adminPageMeta = getAdminPageMeta(page, workspaceSection);
   const knowledgeEntriesTotalPages = Math.max(Math.ceil(knowledgeEntries.length / knowledgeEntriesPageSize), 1);
   const paginatedKnowledgeEntries = knowledgeEntries.slice(
     (knowledgeEntriesPage - 1) * knowledgeEntriesPageSize,
@@ -1184,7 +1210,7 @@ function AdminDashboardPage({ page = 'dashboard' }) {
   }
 
   return (
-    <main className="admin-theme min-h-screen bg-white text-slate-950">
+    <main className="admin-theme admin-workspace min-h-screen text-slate-950">
       <Seo
         title={`${adminPageMeta.title} | ZeroOne IT Inc. Admin`}
         description="Private ZeroOne IT Inc. administrator workspace."
@@ -1238,16 +1264,17 @@ function AdminDashboardPage({ page = 'dashboard' }) {
             </span>
           </a>
 
-          <nav className="mt-8 grid gap-6 overflow-y-auto" aria-label="Admin navigation">
-            <section className="grid gap-2">
+          <nav className="admin-sidebar-navigation mt-8 grid gap-6 overflow-y-auto" aria-label="Admin navigation">
+            <section className="admin-sidebar-main grid gap-2">
               <p className="px-3 text-xs font-black uppercase tracking-[0.24em] text-white/50">Main</p>
               <a
-                className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black shadow-lg shadow-black/10 transition ${
+                className={`admin-sidebar-button flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black shadow-lg shadow-black/10 transition ${
                   page === 'dashboard'
                     ? 'admin-nav-active border-white/20 bg-white/10 text-white'
                     : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'
                 }`}
                 href="/admin/dashboard"
+                aria-current={page === 'dashboard' ? 'page' : undefined}
                 onClick={() => setIsSidebarOpen(false)}
               >
                 <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-white/90" aria-hidden="true">
@@ -1261,17 +1288,16 @@ function AdminDashboardPage({ page = 'dashboard' }) {
                   </svg>
                 </span>
                 Dashboard
-                {page === 'dashboard' ? (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
-                ) : null}
+
               </a>
               <a
-                className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black shadow-lg shadow-black/10 transition ${
+                className={`admin-sidebar-button flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black shadow-lg shadow-black/10 transition ${
                   page === 'content'
                     ? 'admin-nav-active border-white/20 bg-white/10 text-white'
                     : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'
                 }`}
                 href="/admin/content"
+                aria-current={page === 'content' ? 'page' : undefined}
                 onClick={() => setIsSidebarOpen(false)}
               >
                 <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-white/90" aria-hidden="true">
@@ -1285,17 +1311,16 @@ function AdminDashboardPage({ page = 'dashboard' }) {
                   </svg>
                 </span>
                 Content
-                {page === 'content' ? (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
-                ) : null}
+
               </a>
               <a
-                className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black shadow-lg shadow-black/10 transition ${
+                className={`admin-sidebar-button flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black shadow-lg shadow-black/10 transition ${
                   page === 'knowledge-base'
                     ? 'admin-nav-active border-white/20 bg-white/10 text-white'
                     : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'
                 }`}
                 href="/admin/knowledge-base"
+                aria-current={page === 'knowledge-base' ? 'page' : undefined}
                 onClick={() => setIsSidebarOpen(false)}
               >
                 <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-white/90" aria-hidden="true">
@@ -1310,26 +1335,25 @@ function AdminDashboardPage({ page = 'dashboard' }) {
                   </svg>
                 </span>
                 Chat KB
-                {page === 'knowledge-base' ? (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
-                ) : null}
+
               </a>
-              <section className="grid gap-2" aria-label="Clients">
-                <button type="button" className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black transition ${['clients', 'add-client'].includes(page) ? 'admin-nav-active border-white/20 bg-white/10 text-white' : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'}`} aria-expanded={isClientsMenuOpen} aria-controls="admin-clients-links" onClick={() => setIsClientsMenuOpen(current => !current)}>
-                  <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-white/90" aria-hidden="true"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a5 5 0 0 1 10 0v3M16 5h5M16 9h5M16 13h5M16 17h5"/></svg></span>Clients
+              {permissions?.sales !== false && <section className="sidebar-navigation-group grid gap-2" aria-label="Clients">
+                <button type="button" className={`admin-sidebar-button flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black transition ${['clients', 'add-client'].includes(page) ? 'admin-nav-active border-white/20 bg-white/10 text-white' : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'}`} aria-expanded={isClientsMenuOpen} aria-controls="admin-clients-links" onClick={() => setIsClientsMenuOpen(current => !current)}>
+                  <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-white/90" aria-hidden="true"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="9" cy="8" r="3"/><path d="M3 20v-3a5 5 0 0 1 10 0v3M16 5h5M16 9h5M16 13h5M16 17h5"/></svg></span>Clients<BillingDueBadge count={billingReminders.count} />
                   <svg className={`ml-auto h-4 w-4 shrink-0 transition-transform ${isClientsMenuOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
                 </button>
-                <div id="admin-clients-links" className={isClientsMenuOpen ? 'ml-7 grid gap-1 border-l border-white/15 pl-3' : 'hidden'} hidden={!isClientsMenuOpen}>
-                  {[['add-client', 'Add Client', '/admin/clients/add'], ['clients', 'Client Records', '/admin/clients']].map(([value, label, href]) => <a key={value} href={href} onClick={() => setIsSidebarOpen(false)} aria-current={page === value ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-bold transition ${page === value ? 'admin-nav-active border-white/20 bg-white/10 text-white' : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'}`}>{label}{page === value && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />}</a>)}
+                <div id="admin-clients-links" className={isClientsMenuOpen ? 'admin-sidebar-group-links ml-7 grid gap-1 border-l border-white/15 pl-3' : 'hidden'} hidden={!isClientsMenuOpen}>
+                  {[['add-client', 'Add Client', '/admin/clients/add'], ['clients', 'Client Records', '/admin/clients']].map(([value, label, href]) => <a key={value} href={href} onClick={() => setIsSidebarOpen(false)} aria-current={page === value ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-bold transition ${page === value ? 'admin-nav-active border-white/20 bg-white/10 text-white' : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'}`}>{label}</a>)}
                 </div>
-              </section>
-              <a
-                className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black shadow-lg shadow-black/10 transition ${
+              </section>}
+              {permissions?.mail !== false && <a
+                className={`admin-sidebar-button flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black shadow-lg shadow-black/10 transition ${
                   page === 'mail-config'
                     ? 'admin-nav-active border-white/20 bg-white/10 text-white'
                     : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'
                 }`}
                 href="/admin/mail-config"
+                aria-current={page === 'mail-config' ? 'page' : undefined}
                 onClick={() => setIsSidebarOpen(false)}
               >
                 <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-white/90" aria-hidden="true">
@@ -1343,31 +1367,32 @@ function AdminDashboardPage({ page = 'dashboard' }) {
                   </svg>
                 </span>
                 Mail Config
-                {page === 'mail-config' ? (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
-                ) : null}
-              </a>
+
+              </a>}
             </section>
-            <section className="grid gap-2" aria-labelledby="admin-sales-contract-heading">
+            {permissions?.sales !== false && <section className="sidebar-navigation-group grid gap-2" aria-labelledby="admin-sales-contract-heading">
               <button
                 id="admin-sales-contract-heading"
-                className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black transition ${['quotations', 'quotation-list', 'contracts', 'billing'].includes(page) ? 'admin-nav-active border-white/20 bg-white/10 text-white' : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'}`}
+                className={`admin-sidebar-group-heading flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-black transition ${['quotations', 'quotation-list', 'billing'].includes(page) ? 'admin-nav-active border-white/20 bg-white/10 text-white' : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'}`}
                 type="button"
                 aria-expanded={isSalesMenuOpen}
                 aria-controls="admin-sales-contract-links"
                 onClick={() => setIsSalesMenuOpen(current => !current)}
               >
-                <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-white/90" aria-hidden="true"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h9l3 3v15H5V3h2M9 8h6M9 12h6M9 17l2-2 2 2 3-3" /></svg></span>
-                Sales &amp; Contract
-                <svg className={`ml-auto h-4 w-4 shrink-0 transition-transform ${isSalesMenuOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <span className="sidebar-group-icon grid h-8 w-8 place-items-center rounded-lg bg-white/10 text-white/90" aria-hidden="true"><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 3h9l3 3v15H5V3h2M9 8h6M9 12h6M9 17l2-2 2 2 3-3" /></svg></span>
+                <span className="sidebar-group-label">Sales</span>
+                <svg className={`sidebar-group-chevron ml-auto h-4 w-4 shrink-0 transition-transform ${isSalesMenuOpen ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
-              <div id="admin-sales-contract-links" className={isSalesMenuOpen ? 'ml-7 grid gap-1 border-l border-white/15 pl-3' : 'hidden'} hidden={!isSalesMenuOpen}>
-                {[['quotations', 'Quotations', '/admin/quotations'], ['contracts', 'Contracts', '/admin/contracts'], ['billing', 'Billing', '/admin/billing']].map(([value, label, href]) => {
+              <div id="admin-sales-contract-links" className={isSalesMenuOpen ? 'admin-sidebar-group-links ml-7 grid gap-1 border-l border-white/15 pl-3' : 'hidden'} hidden={!isSalesMenuOpen}>
+                {[['quotations', 'Quotations', '/admin/quotations'], ['billing', 'Billing', '/admin/billing']].map(([value, label, href]) => {
                   const active = page === value || (value === 'quotations' && page === 'quotation-list');
-                  return <a key={value} href={href} onClick={() => setIsSidebarOpen(false)} aria-current={active ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-bold transition ${active ? 'admin-nav-active border-white/20 bg-white/10 text-white' : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'}`}>{label}{active && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />}</a>;
+                  return <a key={value} href={href} onClick={() => setIsSidebarOpen(false)} aria-current={active ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm font-bold transition ${active ? 'admin-nav-active border-white/20 bg-white/10 text-white' : 'border-transparent text-white/75 hover:bg-white/10 hover:text-white'}`}><svg className="sidebar-submenu-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={value === 'quotations' ? 'M7 3h9l3 3v15H5V3h2 M9 8h6 M9 12h6 M9 16h4' : value === 'contracts' ? 'M7 3h9l3 3v15H5V3h2 M9 8h6 M9 13l2 2 4-4 M9 18h6' : 'M5 3h14v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h8 M8 16h4'} /></svg><span>{label}</span></a>;
                 })}
               </div>
-            </section>
+            </section>}
+            {(permissions?.masterData || permissions?.sales) && <details className="workspace-navigation" open={page === 'master-data' || page === 'contracts'}><summary className="admin-sidebar-group-heading" data-active={page === 'master-data' || page === 'contracts'}><span className="sidebar-group-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 4 16 4 16 0V5 M4 12v7c0 4 16 4 16 0v-7"/></svg></span><span className="sidebar-group-label">Master Data</span><svg className="sidebar-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div className="admin-sidebar-group-links">{(permissions?.masterData ? [['users', 'Users'], ['systems', 'Subscription-Based Solutions'], ['custom-systems', 'Custom Subscription-Based Solutions']] : []).map(([key, label]) => <a key={key} href={`/admin/master-data/${key}`} aria-current={page === 'master-data' && workspaceSection === key ? 'page' : undefined} onClick={() => setIsSidebarOpen(false)}>{label}</a>)}{permissions?.sales && <a href="/admin/contracts" aria-current={page === 'contracts' ? 'page' : undefined} onClick={() => setIsSidebarOpen(false)}>Contracts</a>}</div></details>}
+
+            <WorkspaceNavigation permissions={permissions} page={page} section={workspaceSection} />
           </nav>
 
           <div className="relative mt-auto pt-6">
@@ -1404,7 +1429,7 @@ function AdminDashboardPage({ page = 'dashboard' }) {
             ) : null}
 
             <button
-              className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left transition hover:bg-white/10"
+              className="admin-sidebar-account flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left transition hover:bg-white/10"
               type="button"
               onClick={() => setIsProfileMenuOpen((current) => !current)}
               aria-expanded={isProfileMenuOpen}
@@ -1425,9 +1450,9 @@ function AdminDashboardPage({ page = 'dashboard' }) {
           </div>
         </aside>
 
-        <section className="min-w-0 w-full overflow-x-hidden px-5 py-20 sm:px-8 lg:px-10 lg:py-8">
-          <div className="mb-6 flex justify-end"><QuotationNotifications token={token} /></div>
-          {page === 'dashboard' ? (
+        <section className="admin-workspace-content min-w-0 w-full">
+          <div className="admin-workspace-toolbar flex justify-end"><QuotationNotifications token={token} workspace={Boolean(permissions?.workspace)} /></div>
+          {denied ? <div role="alert" className="finance-card">{!session && !accessError ? 'Verifying workspace access…' : accessError || 'You do not have access to this module.'}<a href="/admin/my/dashboard" className="ml-3 underline">My Workspace</a></div> : page === 'finance' || page === 'owner' || (page === 'dashboard' && permissions?.companyDashboard === false) ? page === 'finance' && permissions?.finance && ['dashboard','income','projects','expenses','payouts','funds','flow','reserve'].includes(workspaceSection) && new URLSearchParams(window.location.search).get('advanced') !== '1' ? <SimpleFinanceWorkspace token={token} section={workspaceSection} /> : page === 'finance' && ['accounts','reimbursements','expenses'].includes(workspaceSection) ? <FinanceOperationsPanel token={token} section={workspaceSection} officialAccess={Boolean(permissions?.finance)} /> : <FinanceWorkspace token={token} personal={page !== 'finance'} section={page === 'dashboard' ? 'dashboard' : workspaceSection} /> : page === 'dashboard' ? (
             <div className="w-full max-w-6xl">
               <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Dashboard</p>
               <h1 className="mt-3 text-4xl font-black tracking-normal text-slate-950">Admin Dashboard</h1>
@@ -1435,8 +1460,8 @@ function AdminDashboardPage({ page = 'dashboard' }) {
                 Review public website traffic, recent visitor activity, and the pages people are opening.
               </p>
 
-              <section className="mt-8 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg shadow-slate-200/80">
-                <div className="border-b border-slate-200 p-5 sm:p-6">
+              <section className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg shadow-slate-200/80">
+                <div className="workspace-panel-band border-b px-3 py-2.5">
                   <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Website Traffic</p>
                   <h2 className="mt-2 text-xl font-black text-slate-950">Customer page activity</h2>
                   <p className="mt-2 text-sm leading-6 text-slate-600">
@@ -1444,7 +1469,7 @@ function AdminDashboardPage({ page = 'dashboard' }) {
                   </p>
                 </div>
 
-                <div className="grid gap-5 p-5 sm:p-6 md:grid-cols-2">
+                <div className="grid gap-3 p-3 md:grid-cols-2">
                   <TrafficMetricCard
                     label="Unique Visits"
                     value={trafficData.summary.uniqueVisits}
@@ -1460,8 +1485,8 @@ function AdminDashboardPage({ page = 'dashboard' }) {
                 </div>
               </section>
 
-              <section className="mt-6 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg shadow-slate-200/80">
-                <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 p-5 sm:p-6">
+              <section className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-lg shadow-slate-200/80">
+                <div className="workspace-panel-band flex flex-wrap items-end justify-between gap-3 border-b px-3 py-2.5">
                   <div>
                     <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Recent Visitors</p>
                     <h2 className="mt-2 text-xl font-black text-slate-950">Visitor IP activity</h2>
@@ -1514,7 +1539,7 @@ function AdminDashboardPage({ page = 'dashboard' }) {
                   </div>
                 ) : null}
 
-                <div className="border-t border-slate-200 p-5 sm:p-6">
+                <div className="border-t border-slate-200 px-3 py-2.5">
                   <Pagination
                     currentPage={recentVisitorsPage}
                     itemLabel="visitors"
@@ -2035,8 +2060,8 @@ function AdminDashboardPage({ page = 'dashboard' }) {
                 </aside>
               </div>
             </div>
-          ) : page === 'billing' ? <div><header className="mb-8"><p className="text-xs font-bold uppercase tracking-widest text-slate-500">Sales workspace</p><h1 className="mt-3 text-4xl font-bold">Billing</h1></header><BillingPanel token={token} /></div> : ['clients', 'add-client'].includes(page) ? <ClientRecordsPanel token={token} initialAdd={page === 'add-client'} /> : page === 'contracts' ? <ContractsPanel token={token} /> : ['quotations', 'quotation-list'].includes(page) ? (
-            <QuotationsPanel token={token} initialTab={page === 'quotation-list' ? 'list' : 'create'} />
+          ) : page === 'master-data' ? <MasterDataPanel key={workspaceSection} token={token} currentUserId={storedUser?.id} section={workspaceSection} /> : page === 'billing' ? <div><header className="mb-8"><p className="text-xs font-bold uppercase tracking-widest text-slate-500">Sales workspace</p><h1 className="mt-3 text-4xl font-bold">Billing</h1></header><BillingPanel token={token} /></div> : ['clients', 'add-client'].includes(page) ? <ClientRecordsPanel token={token} initialAdd={page === 'add-client'} /> : page === 'contracts' ? <ContractsPanel token={token} /> : ['quotations', 'quotation-list'].includes(page) ? (
+            <QuotationsPanel key={page} token={token} initialTab={page === 'quotation-list' ? 'list' : 'create'} />
           ) : (
           <div className="max-w-5xl">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Microsoft Graph</p>

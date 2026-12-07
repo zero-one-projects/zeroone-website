@@ -1,4 +1,4 @@
-const { Quotation, PosSubscription } = require('../models');
+const { Client, Quotation, PosSubscription } = require('../models');
 const { documentHash } = require('./quotation-response');
 const { latestRate, fail } = require('./pos-upgrade');
 const day = value => new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
@@ -31,7 +31,37 @@ function validateUpgrade(document, revisions) {
     if (Math.round(Number(document.monthlySubscription.currentAmount) * 100) !== Math.round(Number(source.recurringSubtotal) * 100) || Number(source.taxRate || 0) !== Number(document.taxRate || 0)) fail('The subscription rate has changed. Reload the existing subscription and review the upgrade before signing.');
   }
 }
+function projectRates(project, config) {
+  const rate = Number(config.monthlyFee);
+  return (require('../finance/db').json(project.configuration) || {}).posProjectRates || [{
+    sequence: 0, kind: 'new', effectiveOn: '0001-01-01',
+    document: { recurringSubtotal: rate, recurringTotal: rate, taxRate: 0 }
+  }];
+}
+function isRegisteredPos(project, config) {
+  return !project.quotation_id && config.group === 'solutions' && config.systemId === 'pos';
+}
+async function loadPosProject(document, transaction, lock = false, ownId = null) {
+  const D = require('../finance/db');
+  const project = await D.one(`SELECT * FROM finance_projects WHERE id=:id AND client_id=:clientId AND quotation_id IS NULL AND status<>'closed'${lock ? ' FOR UPDATE' : ''}`, {
+    id: document.existingProjectId, clientId: document.existingClientId
+  }, transaction);
+  const client = project && await Client.findByPk(project.client_id, { transaction, logging: false });
+  if (!client?.isActive) fail('Choose an active client with an existing POS project.');
+  const config = require('../finance/workflow-projects').configuration(project, client, null);
+  if (!isRegisteredPos(project, config)) fail('Choose an active client with an existing POS project.');
+  const revisions = projectRates(project, config);
+  if (ownId && revisions.some(event => event.quotationId === ownId)) return { project, revisions };
+  validateUpgrade(document, revisions.map(event => ({ ...event, document: {
+    ...event.document, clientName: client.clientName, clientEmail: client.clientEmail || '', currency: config.currency
+  } })));
+  return { project, revisions };
+}
 async function validateLinkedSubscription(document, transaction, ownId) {
+  if (document.quoteType === 'pos' && document.existingProjectId) {
+    await loadPosProject(document, transaction);
+    return;
+  }
   if (document.quoteType !== 'pos' || !document.baseQuotationId) return;
   if (Number(ownId) === document.baseQuotationId) fail('An upgrade must be a separate quotation linked to the original subscription.');
   const subscription = await loadSubscription(document.baseQuotationId, transaction);
@@ -42,6 +72,27 @@ async function recordSignedPos(row, response, transaction) {
   const document = response.document || row.document;
   if (document.quoteType !== 'pos' || !document.posPurpose) return;
   if (response.action !== 'accept' || !response.signature?.signedAt || response.documentHash !== documentHash(document)) fail('A verified signed quotation snapshot is required to change a POS subscription.');
+  if (document.existingProjectId) {
+    const { project, revisions } = await loadPosProject(document, transaction, true, row.id);
+    if (document.posPurpose !== 'upgrade' || revisions.some(event => event.quotationId === row.id)) return;
+    const D = require('../finance/db');
+    const current = latestRate(revisions).document;
+    const effectiveOn = document.contractDetails.effectiveDate;
+    const next = [...revisions, {
+      sequence: revisions.length, kind: 'upgrade', quotationId: row.id, reference: reference(row),
+      documentHash: response.documentHash, signedAt: response.signature.signedAt, effectiveOn,
+      document: { recurringSubtotal: document.recurringSubtotal, recurringTotal: document.recurringTotal, taxRate: document.taxRate || 0 }
+    }];
+    await D.run('UPDATE finance_projects SET configuration=:configuration WHERE id=:id', {
+      id: project.id, configuration: JSON.stringify({ ...D.json(project.configuration), posProjectRates: next })
+    }, transaction);
+    const approver = response.providerAcceptance?.userId;
+    if (approver) await D.audit({ id: approver }, 'project.pos_rate_approved', 'project', project.id,
+      { monthlyFee: current.recurringTotal, currency: document.currency },
+      { monthlyFee: document.recurringTotal, currency: document.currency, effectiveOn, quotationReference: reference(row) },
+      'Approved POS subscription upgrade.', transaction, project.id);
+    return;
+  }
   const id = document.baseQuotationId || row.id;
   if (document.posPurpose === 'new' && (document.billingPeriod !== 'monthly' || !document.hasRecurring || document.recurringTotal <= 0)) return;
   let saved, revisions;
@@ -80,6 +131,21 @@ async function listPosSubscriptions() {
   }
   return result;
 }
+async function listPosProjectSubscriptions() {
+  const projects = await require('../finance/workflow-projects').projects();
+  return projects.filter(project => project.active && isRegisteredPos(project, project)).map(project => {
+    const rates = projectRates(project, project);
+    const latest = latestRate(rates);
+    return { id: project.id, projectId: project.id, clientId: project.client_id, quoteType: 'pos', title: project.title,
+      clientName: project.clientName, clientEmail: project.clientEmail, clientAddress: project.clientAddress,
+      currency: project.currency, taxRate: latest.document.taxRate || 0, currentAmount: latest.document.recurringSubtotal,
+      latestRecurringTotal: latest.document.recurringTotal, effectiveOn: latest.sequence ? latest.effectiveOn : undefined,
+      rateHistory: rates.filter(event => event.quotationId).map(event => ({
+        quotationId: event.quotationId, reference: event.reference, documentHash: event.documentHash, kind: event.kind,
+        effectiveOn: event.effectiveOn, recurringTotal: event.document.recurringTotal
+      })) };
+  });
+}
 function billingSource(revisions, input) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input?.period) || !/^\d{4}-\d{2}-\d{2}$/.test(input?.issuedOn) || !Number.isFinite(Date.parse(`${input.period}-01`))) fail('Choose a valid billing month and issue date.');
   const monthEnd = new Date(`${input.period}-01T00:00:00Z`);
@@ -90,4 +156,4 @@ function billingSource(revisions, input) {
   if (!event) fail('No signed POS rate is effective for this billing month.');
   return event;
 }
-module.exports = { baseline, validateUpgrade, validateLinkedSubscription, recordSignedPos, loadSubscription, listPosSubscriptions, billingSource };
+module.exports = { baseline, validateUpgrade, validateLinkedSubscription, recordSignedPos, loadSubscription, listPosSubscriptions, listPosProjectSubscriptions, billingSource };

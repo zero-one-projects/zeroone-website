@@ -1,0 +1,27 @@
+const assert = require('node:assert/strict');
+module.exports = async ({ D, actors, api }) => {
+  const { Client } = require('../models');
+  const { clientId } = require('../utils/client-records');
+  const links = require('./client-links');
+  const name = 'Historical Finance linked client';
+  const id = clientId('project', name, 'linked@fixture.test');
+  await Client.create({ id, type: 'project', clientName: name, clientEmail: 'linked@fixture.test', clientAddress: '', contactPerson: '', isActive: true, billingProfile: { title: 'Completed historical system', currency: 'PHP', developmentFee: 100 } }, { logging: false });
+  const source = await D.one("SELECT id FROM finance_expenses WHERE status<>'cancelled' LIMIT 1");
+  const before = await D.rows('SELECT account_id,currency,SUM(amount) amount,COUNT(*) entries FROM finance_movements GROUP BY account_id,currency ORDER BY account_id,currency');
+  await D.sequelize.transaction(tx => links.link(actors.alriza, id, 'expense', source.id, tx));
+  await D.sequelize.transaction(tx => links.link(actors.alriza, id, 'expense', source.id, tx));
+  await assert.rejects(D.sequelize.transaction(tx => links.link(actors.alriza, 'another-client', 'expense', source.id, tx)), /another client/);
+  const response = await api(actors.alriza, `/api/admin/clients/${id}?type=project`);
+  assert.equal(response.status, 200);
+  const detail = await response.json();
+  assert.equal(detail.finance.expenses.length, 1);
+  assert.equal(detail.finance.expenses[0].id, source.id);
+  assert.equal(detail.client.quotations.length, 0);
+  assert.equal((await (await api(actors.paul, `/api/admin/clients/${id}?type=project`)).json()).finance, null);
+  assert.equal(await links.summary(actors.alriza, 'unrelated-client', []), null);
+  const list = await (await api(actors.alriza, `/api/admin/clients?type=project&search=${encodeURIComponent(name)}`)).json();
+  assert.equal(list.clients[0].latestProject, 'Completed historical system');
+  assert.equal(list.clients[0].quotationCount, 0);
+  assert.deepEqual(await D.rows('SELECT account_id,currency,SUM(amount) amount,COUNT(*) entries FROM finance_movements GROUP BY account_id,currency ORDER BY account_id,currency'), before);
+  console.log('Client Finance links passed: idempotent links, client isolation, Finance permissions, project titles and unchanged balances.');
+};

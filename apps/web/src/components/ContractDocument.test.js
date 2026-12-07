@@ -45,7 +45,7 @@ test('template preview leaves quotation-specific amounts and billing frequency b
   render(<ContractDocument document={{ ...document, items: [], contractDetails: {} }} reference="TEMPLATE PREVIEW" templatePreview />);
   expect(screen.getByText(/Template preview. Client details/)).toBeInTheDocument();
   expect(screen.queryByText(/PHP 0/)).not.toBeInTheDocument();
-  expect(screen.getByRole('cell', { name: 'Total Recurring Subscription' }).nextElementSibling).toBeEmptyDOMElement();
+  expect(screen.getByRole('cell', { name: 'Subscription Fee' }).nextElementSibling).toBeEmptyDOMElement();
   expect(screen.getByRole('cell', { name: 'Quotation Reference' }).nextElementSibling).toBeEmptyDOMElement();
   expect(screen.queryByText('Monthly')).not.toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Parties to the agreement' })).not.toHaveTextContent('____');

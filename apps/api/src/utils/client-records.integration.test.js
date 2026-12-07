@@ -4,10 +4,15 @@ test('client record API authenticates, separates client types, and shows linked 
   require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
   const { sequelize } = require('../config/database'); sequelize.options.logging = false;
   const { Quotation, BillingStatement, Client } = require('../models');
+  async function createApproved(input, options) {
+    const row = await Quotation.create(input, options);
+    await row.update({ contractState: { documentHash: require('./quotation-response').documentHash(row.document), status: 'finalized' } }, { logging: false });
+    return row;
+  }
   const rows = [], createdClients = []; let server;
   const name = `Client record test ${require('crypto').randomUUID()}`;
   try {
-    for (const type of ['subscription', 'project', 'pos']) rows.push(await Quotation.create({ document: { quoteType: type, clientName: name, clientEmail: 'client-record-test@example.test', title: `${type} test project`, currency: 'PHP', total: 1000 } }, { logging: false }));
+    for (const type of ['subscription', 'project', 'pos']) rows.push(await createApproved({ document: { quoteType: type, clientName: name, clientEmail: 'client-record-test@example.test', title: `${type} test project`, currency: 'PHP', total: 1000 } }, { logging: false }));
     const bill = await BillingStatement.create({ quotationId: rows[0].id, period: '2026-10', document: { clientName: name, total: 1000, currency: 'PHP', dueOn: '2026-10-31' } }, { logging: false });
     server = await new Promise(resolve => { const instance = require('../app').listen(0, '127.0.0.1', () => resolve(instance)); });
     const base = `http://127.0.0.1:${server.address().port}/api/admin/clients`;
@@ -23,22 +28,36 @@ test('client record API authenticates, separates client types, and shows linked 
     assert.equal(projects.total, 1); assert.notEqual(projects.clients[0].id, listed.clients[0].id);
     const manualName = `${name} manually added`;
     const create = (body, auth = true) => fetch(base, { method: 'POST', headers: { ...(auth ? headers : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const input = { type: 'subscription', clientName: manualName, clientEmail: 'manual-client@example.test', contactPerson: 'Test contact', clientAddress: 'Test address' };
+    const input = { contractStartedOn: '2026-11-01', type: 'subscription', clientName: manualName, clientEmail: 'manual-client@example.test', contactPerson: 'Test contact', clientAddress: 'Test address' };
     assert.equal((await create(input, false)).status, 401);
     assert.equal((await create({ ...input, clientEmail: 'invalid' })).status, 400);
     assert.equal((await create({ ...input, type: 'pos' })).status, 400);
+    for (const contractStartedOn of ['2026-02-30', 'bad date', 20261101, '0000-01-01']) assert.equal((await create({ ...input, contractStartedOn })).status, 400);
     const created = await create(input); assert.equal(created.status, 201);
     const saved = (await created.json()).client; createdClients.push(saved.id);
     assert.equal((await create({ ...input, clientName: ` ${manualName.toUpperCase()} `, clientEmail: 'MANUAL-CLIENT@example.test' })).status, 409);
     const standalone = await (await fetch(`${base}/${saved.id}?type=subscription`, { headers })).json();
+    assert.equal(standalone.client.contractStartedOn, '2026-11-01');
     assert.equal(standalone.client.clientName, manualName); assert.equal(standalone.client.quotations.length, 0); assert.equal(standalone.statements.length, 0);
     const standaloneList = await (await fetch(`${base}?type=subscription&search=${encodeURIComponent(manualName)}`, { headers })).json();
     assert.equal(standaloneList.total, 1); assert.equal(standaloneList.clients[0].quotationCount, 0);
     const project = await create({ ...input, type: 'project' }); assert.equal(project.status, 201);
     createdClients.push((await project.json()).client.id);
     assert.notEqual(createdClients[0], createdClients[1]);
-    rows.push(await Quotation.create({ document: { quoteType: 'subscription', clientName: manualName, clientEmail: input.clientEmail, title: 'Matching later quotation', currency: 'PHP', total: 1000 } }, { logging: false }));
+    assert.equal((await create({ ...input, type: 'solutions', subscriptionSolution: 'invalid' })).status, 400);
+    const solution = await create({ ...input, type: 'solutions', subscriptionSolution: 'sync_court' }); assert.equal(solution.status, 201);
+    const savedSolution = (await solution.json()).client; createdClients.push(savedSolution.id);
+    assert.equal(savedSolution.subscriptionSolution, 'sync_court');
+    rows.push(await createApproved({ document: { quoteType: 'pos', clientName: manualName, clientEmail: input.clientEmail, title: 'Matching solution quotation', currency: 'PHP', total: 1000 } }, { logging: false }));
+    const solutionProfile = await (await fetch(`${base}/${savedSolution.id}?type=solutions`, { headers })).json();
+    assert.equal(solutionProfile.client.subscriptionSolution, 'sync_court');
+    assert.equal(solutionProfile.client.quotations.length, 1);
+    assert.equal(solutionProfile.client.quotations[0].title, 'Matching solution quotation');
+    const solutionList = await (await fetch(`${base}?type=solutions&search=${encodeURIComponent(manualName)}`, { headers })).json();
+    assert.equal(solutionList.total, 1); assert.equal(solutionList.clients[0].id, savedSolution.id);
+    rows.push(await createApproved({ document: { quoteType: 'subscription', clientName: manualName, clientEmail: input.clientEmail, title: 'Matching later quotation', currency: 'PHP', total: 1000 } }, { logging: false }));
     const merged = await (await fetch(`${base}?type=subscription&search=${encodeURIComponent(manualName)}`, { headers })).json();
+    assert.equal((await (await fetch(`${base}/${saved.id}?type=subscription`, { headers })).json()).client.contractStartedOn, '2026-11-01');
     assert.equal(merged.total, 1); assert.equal(merged.clients[0].quotationCount, 1); assert.equal(merged.clients[0].id, saved.id);
     assert.equal(saved.isActive, true);
     const changeStatus = (id, body, auth = true) => fetch(`${base}/${id}/status`, { method: 'PATCH', headers: { ...(auth ? headers : {}), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

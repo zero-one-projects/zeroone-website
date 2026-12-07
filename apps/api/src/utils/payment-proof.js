@@ -1,4 +1,6 @@
 const crypto = require('crypto');
+const { Op } = require('sequelize');
+const QuotationPaymentProof = require('../models/QuotationPaymentProof');
 const sharp = require('sharp');
 const { validatePdf } = require('./contract-files');
 const { paymentSummary } = require('./quotation-payment');
@@ -66,4 +68,13 @@ async function proofMessage(proofId) {
     attachments: [{ '@odata.type': '#microsoft.graph.fileAttachment', name: proof.fileName, contentType: proof.mimeType, contentBytes: proof.data.toString('base64') }]
   };
 }
-module.exports = { fail, uuid, maxProofBytes, normalizeProofInput, validateProofFile, proofMetadata, proofMessage };
+function findPendingPaymentProof(quotationId, documentHash, transaction) {
+  return QuotationPaymentProof.findOne({
+    where: { quotationId, documentHash, verification: { [Op.is]: null } },
+    attributes: ['id'],
+    transaction,
+    logging: false
+  });
+}
+
+module.exports = { fail, uuid, maxProofBytes, normalizeProofInput, validateProofFile, proofMetadata, proofMessage, findPendingPaymentProof };

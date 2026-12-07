@@ -8,7 +8,7 @@ module.exports = { defaultPaymentInstructions, defaultPosPaymentTerms };
 function paymentSummary(document, contractText = '') {
   const totalCents = Math.round(Number(document.total) * 100);
   const match = (!document.quoteType || document.quoteType === 'project') ? contractText.replace(/\*\*/g, '').match(/\b(\d+(?:\.\d+)?)%\s*(?:[-–—]\s*)?(?:Down Payment|Upfront payment)/i) : null;
-  const raw = document.initialPaymentPercent ?? match?.[1];
+  const raw = document.paymentMilestones?.[0]?.percentage ?? document.initialPaymentPercent ?? match?.[1];
   const percent = raw === undefined || raw === null || raw === '' ? null : Number(raw);
   const initialPercent = percent !== null && Number.isFinite(percent) && percent >= 0 && percent <= 100 ? percent : null;
   const dueCents = initialPercent === null ? null : Math.round(totalCents * initialPercent / 100);

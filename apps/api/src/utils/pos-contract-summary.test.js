@@ -20,6 +20,22 @@ test('POS signed summary uses the snapshot line items with the same setup and re
   assert.equal(JSON.stringify(document), before);
 });
 
+test('POS order form includes charged scope features in the setup fee without adding other charges', () => {
+  const projectFeatures = [
+    { id: 'setup', category: 'Setup', status: 'included', price: 30000 },
+    { id: 'payment', category: 'Payment Integration', status: 'included', price: 5000.25 },
+    { id: 'declined', status: 'optional', selected: false, price: 10000 },
+    { id: 'excluded', status: 'excluded', price: 5000 }
+  ];
+  const quote = { ...document, quoteType: 'pos', projectFeatures };
+  const rows = Object.fromEntries(posContractRows(quote, 'REFERENCE'));
+  assert.equal(rows['One-Time Setup & Implementation Fee'], 'PHP 65,000.25');
+  assert.equal(rows['Monthly Subscription Fee'], 'PHP 1,344.00');
+  assert.equal(rows['Additional Features'], 'Extra feature — PHP 2,500.00');
+  const noSetup = { ...quote, items: quote.items.map(item => item.chargeType === 'setup' ? { ...item, unitPrice: 0 } : item) };
+  assert.equal(Object.fromEntries(posContractRows(noSetup, 'REFERENCE'))['One-Time Setup & Implementation Fee'], 'PHP 35,000.25');
+});
+
 test('yearly, empty, and template summaries do not assume monthly prices or commitment periods', () => {
   const yearly = Object.fromEntries(posContractRows({ ...document, billingPeriod: 'yearly' }, 'YEARLY'));
   assert.equal(yearly['Yearly Subscription Fee'], 'PHP 1,344.00');

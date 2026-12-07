@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { getApiBaseUrl } from '../utils/apiBaseUrl';
 import { quotationPaymentSummary } from '../utils/quotation';
 const field = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-950';
-export default function PaymentProofForm({ quotation, token, session, onVerified, onClose }) {
+export default function PaymentProofForm({ quotation, token, session, onVerified, onSubmitted, onAlreadyPending, onClose }) {
   const summary = quotationPaymentSummary(quotation);
   const [email, setEmail] = useState(quotation.document.clientEmail || '');
   const [challenge, setChallenge] = useState(null);
@@ -29,9 +29,14 @@ export default function PaymentProofForm({ quotation, token, session, onVerified
         result = await fetch(`${base}/payment-proofs`, { method: 'POST', body });
       }
       const payload = await result.json();
-      if (!result.ok) throw new Error(payload.message || 'Unable to submit proof of payment.');
-      if (session) setSubmitted(payload.proof);
-      else if (challenge) {
+      if (!result.ok) {
+        if (payload.paymentProofPending && onAlreadyPending) return onAlreadyPending();
+        throw new Error(payload.message || 'Unable to submit proof of payment.');
+      }
+      if (session) {
+        setSubmitted(payload.proof);
+        onSubmitted?.();
+      } else if (challenge) {
         if (!payload.signingSession) throw new Error('Unable to verify this payment session. Request a new code.');
         onVerified(payload.signingSession);
       } else setChallenge(payload.challengeId);

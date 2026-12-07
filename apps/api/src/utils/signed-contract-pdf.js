@@ -1,8 +1,10 @@
+const { businessContractLines, recurringFeeLabel } = require('../../../web/src/utils/businessModels.mjs');
 const PDFDocument = require('pdfkit');
 const path = require('path');
 const { contractBlocks } = require('./contract-formatting');
 const { posContractRows } = require('./pos-contract-summary');
 const companyIdentity = require('../../../web/src/content/companyIdentity.json');
+const { developmentLines, isDevelopment, visibleProjectFeatures } = require('../../../web/src/utils/developmentTerms.mjs');
 
 function renderDefaultSignedContractPdf({ document, signature, reference, signaturePageOnly = false, template = false, providerAcceptance }) {
   if (!document || (!template && (!signature?.signedAt || !signature.email))) throw new Error('A recorded contract signature is required.');
@@ -35,7 +37,7 @@ function renderDefaultSignedContractPdf({ document, signature, reference, signat
       const details = document.contractDetails || {};
       const provider = document.providerProfile || companyIdentity;
       const effectiveDate = require('./contract-autofill').agreementDate(document, signature);
-      text(signaturePageOnly ? 'ELECTRONIC SIGNATURE & ACCEPTANCE' : document.quoteType === 'pos' && document.posPurpose === 'upgrade' ? 'POS SUBSCRIPTION UPGRADE ADDENDUM' : document.quoteType === 'pos' && document.posPurpose === 'customization' ? 'POS ONE-TIME CUSTOMIZATION AGREEMENT' : document.quoteType === 'pos' ? 'POS SYSTEM SUBSCRIPTION & SERVICE AGREEMENT' : document.quoteType === 'sync_court' ? 'SYNC COURT SUBSCRIPTION & SERVICE AGREEMENT' : document.quoteType === 'subscription' ? 'SUBSCRIPTION & SERVICE AGREEMENT' : 'PROJECT SERVICE AGREEMENT', { size: 16, color: '#514568', bold: true });
+      text(signaturePageOnly ? 'ELECTRONIC SIGNATURE & ACCEPTANCE' : document.quoteType === 'pos' && document.posPurpose === 'upgrade' ? 'POS SUBSCRIPTION UPGRADE ADDENDUM' : document.quoteType === 'pos' && document.posPurpose === 'customization' ? 'POS ONE-TIME CUSTOMIZATION AGREEMENT' : document.quoteType === 'pos' ? 'POS SYSTEM SUBSCRIPTION & SERVICE AGREEMENT' : document.quoteType === 'sync_court' ? 'SYNC COURT SUBSCRIPTION & SERVICE AGREEMENT' : document.quoteType === 'subscription' ? 'SUBSCRIPTION & SERVICE AGREEMENT' : document.quoteType === 'hybrid' ? 'HYBRID DEVELOPMENT & MAINTENANCE AGREEMENT' : 'PROJECT SERVICE AGREEMENT', { size: 16, color: '#514568', bold: true });
       pdf.moveDown(.7);
       if (!template) {
         text(`Quotation reference: ${reference}`, { size: 9 });
@@ -65,14 +67,18 @@ function renderDefaultSignedContractPdf({ document, signature, reference, signat
         rich(block.text, style); pdf.moveDown(block.heading ? .6 : .7);
       });
       // Subscription/POS records retain their accepted commercial details as part of the signed copy.
-      if (!template && (['subscription', 'pos', 'sync_court'].includes(document.quoteType))) {
+      if (!template && (['subscription', 'pos', 'sync_court', 'hybrid'].includes(document.quoteType))) {
         room(150); text('ACCEPTED COMMERCIAL TERMS', { size: 12, bold: true, color: '#514568' }); pdf.moveDown(.5);
         const money = (amount) => `${document.currency} ${Number(amount || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
-        text(`One-time charges: ${money(document.total)}`);
+        if (document.quoteType !== 'pos') text(`One-time charges: ${money(document.total)}`);
+        else if (!document.businessTerms) text(`One-time payment: ${money(document.total)}`);
         if (document.monthlySubscription?.notice) text(document.monthlySubscription.notice.replaceAll('₱', 'PHP '));
-        if (document.hasRecurring) text(`Subscription: ${money(document.recurringTotal)} / ${document.billingPeriod === 'yearly' ? 'year' : 'month'}`);
+        if (document.hasRecurring) text(`${recurringFeeLabel(document)}: ${money(document.recurringTotal)} / ${document.billingPeriod === 'yearly' ? 'year' : 'month'}`);
         for (const [label, value] of [['Billing commencement', details.billingCommencement], ['Payment terms', details.paymentTerms || document.notes], ['Initial billing', details.initialBillingTerms], ['Commitment', details.minimumPeriod], ['Termination terms', details.terminationTerms]]) if (value) text(`${label}: ${value}`);
       }
+      }
+      if (document.businessTerms || isDevelopment(document) || visibleProjectFeatures(document).length) {
+        for (const line of [...businessContractLines(document), ...developmentLines(document)]) { room(45); text(line); pdf.moveDown(.4); }
       }
       if (document.posUpgradeTerms) {
         room(90); text(require('./pos-upgrade').title, { size: 12, bold: true, color: '#514568' });
@@ -190,16 +196,46 @@ function renderSignedContractPdf(record) {
 }
 async function renderContractReviewPdf({ document, bytes, providerAcceptance, reference }) {
   const filled = await require('./contract-autofill').fillContractPdf(bytes, document);
-  if (!document.acceptancePolicy) return filled;
+  const terms = [...businessContractLines(document), ...developmentLines(document)];
+  if (!terms.length && !document.acceptancePolicy) return filled;
+
   const { PDFDocument: UploadedPDF } = require('pdf-lib');
   const original = await UploadedPDF.load(filled, { updateMetadata: false });
   const pos = document.quoteType === 'pos';
   const { style, registerFonts, bodyLineGap, drawLetterhead, appendMatchingPages } = require('./pos-contract-pdf-layout');
-  const firstPage = original.getPage(0);
+  const { width, height } = original.getPage(0).getSize();
+  const provider = document.providerProfile || companyIdentity;
+  const reviewLayout = pos
+    ? { size: [width, height], margins: { top: 112, bottom: 72, left: style.left, right: style.right }, bufferPages: true }
+    : { size: [width, height], margin: 46 };
+  if (terms.length) {
+    const appendixBytes = await new Promise((resolve, reject) => {
+      const pdf = new PDFDocument(reviewLayout);
+      const chunks = [];
+      pdf.on('data', chunk => chunks.push(chunk));
+      pdf.on('error', reject);
+      pdf.on('end', () => resolve(Buffer.concat(chunks)));
+      if (pos) registerFonts(pdf);
+      for (const line of terms) {
+        const heading = ['BUSINESS MODEL & AGREED TERMS', 'AGREED COMMERCIAL DETAILS'].includes(line);
+        pdf.font(pos ? (heading ? 'ContractBold' : 'ContractBody') : 'Helvetica')
+          .fontSize(pos ? (heading ? style.headingSize : style.bodySize) : 10)
+          .fillColor(pos && heading ? style.headingColor : '#000000');
+        pdf.text(line, { lineGap: pos ? bodyLineGap(pdf) : 3 });
+        pdf.moveDown(.4);
+      }
+      if (pos) drawLetterhead(pdf, provider, original.getPageCount());
+      pdf.end();
+    });
+    const appendix = await UploadedPDF.load(appendixBytes);
+    if (pos) await appendMatchingPages(original, appendix);
+    else for (const page of await original.copyPages(appendix, appendix.getPageIndices())) original.addPage(page);
+  }
+  if (!document.acceptancePolicy) return Buffer.from(await original.save());
+
   const supplement = await new Promise((resolve, reject) => {
-    const pdf = new PDFDocument(pos ? { size: [firstPage.getWidth(), firstPage.getHeight()], margins: { top: 112, bottom: 72, left: style.left, right: style.right }, bufferPages: true } : { size: 'A4', margin: 46 }); const chunks = [];
+    const pdf = new PDFDocument(reviewLayout); const chunks = [];
     pdf.on('data', chunk => chunks.push(chunk)); pdf.on('error', reject); pdf.on('end', () => resolve(Buffer.concat(chunks)));
-    const provider = document.providerProfile || companyIdentity;
     if (pos) {
       registerFonts(pdf);
       pdf.font('ContractBold').fontSize(style.titleSize).fillColor(style.headingColor).text(document.acceptancePolicy.title.toUpperCase(), { align: 'center' });

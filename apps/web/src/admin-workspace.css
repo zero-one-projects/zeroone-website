@@ -1,0 +1,199 @@
+@media screen {
+  :is(.admin-workspace, .admin-finance-dialog, .payout-calculator),
+  body:has(.admin-workspace) .confirm-modal {
+    --workspace-border: #dde2e9;
+    --workspace-divider: #e4dfee;
+    --workspace-title: #f6f3fa;
+    --workspace-table-header: #faf9fc;
+    --workspace-table-stripe: #f8f6fb;
+    --workspace-hover: #f0eaf7;
+    --workspace-action: #644481;
+    --workspace-surface: #f4f6f8;
+    --workspace-text: #172033;
+    --workspace-muted: #526176;
+    --workspace-radius: 6px;
+  }
+  .admin-workspace { background: #f5f6f8; }
+
+  .admin-workspace-content {
+    color: var(--workspace-text);
+    font-size: 13px;
+    line-height: 1.45;
+    padding: 12px clamp(12px, 2vw, 24px) 24px;
+  }
+
+  .admin-workspace-toolbar {
+    min-height: 36px;
+    margin-bottom: 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--workspace-border);
+  }
+
+  .admin-workspace-toolbar > div > button {
+    padding: 5px 9px;
+    border-radius: var(--workspace-radius);
+    box-shadow: none;
+  }
+
+  .admin-workspace-toolbar > div > button svg { width: 16px; height: 16px; }
+  .admin-workspace-toolbar > div > section { margin-top: 6px; border-radius: var(--workspace-radius); }
+
+  .admin-workspace-content :is(h1, h2, h3):not(:where(.quotation-paper, .contract-document) *) {
+    letter-spacing: -.015em;
+    line-height: 1.25;
+  }
+  .admin-workspace-content h1:not(:where(.quotation-paper, .contract-document) *) {
+    margin-top: 3px;
+    font-size: 22px;
+    font-weight: 720;
+    white-space: normal;
+  }
+  .admin-workspace-content h2:not(:where(.quotation-paper, .contract-document) *) { font-size: 16px; font-weight: 700; }
+  .admin-workspace-content h3:not(:where(.quotation-paper, .contract-document) *) { font-size: 14px; font-weight: 700; }
+  .admin-workspace-content h1 + p:not(:where(.quotation-paper, .contract-document) *) { margin-top: 5px; }
+  .admin-workspace-content :is(header.mb-8, .quotation-controls) { margin-bottom: 14px; }
+
+  .admin-workspace-content :is(.text-sm, :where(input, select, textarea):not([type=checkbox], [type=radio], [type=range])):not(:where(.quotation-paper, .contract-document) *) {
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .admin-workspace-content :is(.text-xs, .finance-eyebrow):not(:where(.quotation-paper, .contract-document) *) {
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .admin-workspace-content :is(input, select, textarea).border:not([type=checkbox], [type=radio], [type=range]):not(:where(.quotation-paper, .contract-document) *) {
+    padding: 6px 9px;
+    border-color: #c9d2dd;
+    border-radius: 4px;
+  }
+  .admin-workspace-content :is(input, select).border:not([type=checkbox], [type=radio], [type=file], [type=range]):not(:where(.quotation-paper, .contract-document) *) { min-height: 32px; }
+  .admin-workspace-content :is(button, a):is(.admin-brand-surface, .finance-secondary, .border.bg-white):not(:where(.quotation-paper, .contract-document) *) {
+    min-height: 30px;
+    border-radius: 5px;
+    font-size: 12px;
+  }
+  .admin-workspace-content :is(button, a):is(.admin-brand-surface, .finance-secondary, .border.bg-white):is(.px-3, .px-4, .px-5, .px-6, .finance-secondary):not(:where(.quotation-paper, .contract-document) *) {
+    height: auto;
+    padding: 5px 10px;
+  }
+
+  .admin-workspace-content :is(section, article, aside, form, nav, div):is(.finance-card, .border.bg-white, .quotation-list-table-card):not(:where(.quotation-paper, .contract-document, .quotation-paper *, .contract-document *)) {
+    border-color: var(--workspace-border);
+    border-radius: var(--workspace-radius);
+    box-shadow: none;
+  }
+  .admin-workspace-content :is(section, article, aside, form, nav, div).border.bg-white:is(.p-5, .p-6, .p-8):not(:where(.quotation-paper, .contract-document, .quotation-paper *, .contract-document *)) {
+    padding: 14px;
+  }
+
+  .admin-workspace-content table:not(:where(.quotation-paper, .contract-document) *) {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .admin-workspace-content :is(th, td):not(:where(.quotation-paper, .contract-document) *) {
+    padding: 7px 10px;
+    vertical-align: middle;
+  }
+  .admin-workspace-content thead th:not(:where(.quotation-paper, .contract-document) *) {
+    background: var(--workspace-table-header);
+    color: #475467;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: normal;
+    text-transform: none;
+    text-align: left;
+  }
+  .admin-workspace-content tbody tr:nth-child(even):not([class*="bg-"], :where(.quotation-paper, .contract-document) *) {
+    background: var(--workspace-table-stripe);
+  }
+  .admin-workspace-content .finance-table-card tbody tr:is(:hover, :focus-within):has(button, a),
+  .admin-workspace-content .quotation-list-table tbody tr:is(:hover, :focus-within) {
+    background: var(--workspace-hover);
+  }
+  .admin-workspace-content .finance-table-card :is(th, td) { border-color: var(--workspace-divider); }
+  .admin-workspace-content .finance-card.finance-table-card { padding: 0; }
+  .admin-workspace-content .finance-card.finance-table-card > h2,
+  .admin-workspace-content .workspace-panel-band {
+    background: var(--workspace-title);
+    border-bottom: 1px solid var(--workspace-divider);
+    color: var(--workspace-text);
+    border-radius: var(--workspace-radius) var(--workspace-radius) 0 0;
+  }
+  .admin-workspace-content .finance-card.finance-table-card > h2 { margin: 0; padding: 9px 12px; }
+  .admin-workspace-content .finance-table-card > h2 + p:not(.finance-empty),
+  .admin-workspace-content .finance-table-card > nav { padding-inline: 12px; }
+  .admin-workspace-content .workspace-inset-band { margin: -14px -14px 0; padding: 9px 14px; }
+  .admin-workspace-content :is(.finance-secondary, .finance-row-actions button, .finance-card a, .master-data-secondary),
+  :is(.admin-finance-dialog, .payout-calculator) .finance-secondary { color: var(--workspace-action); }
+  .admin-workspace-content :is(.finance-secondary, .master-data-secondary):hover:not(:disabled),
+  :is(.admin-finance-dialog, .payout-calculator) .finance-secondary:hover:not(:disabled) {
+    background: var(--workspace-hover);
+  }
+
+  .master-data-panel .master-data-field {
+    background: white;
+    color: var(--workspace-text);
+  }
+  .master-data-panel .master-data-field[readonly] { background: var(--workspace-surface); }
+  .master-data-panel .master-data-secondary {
+    border-color: var(--workspace-border);
+    color: var(--workspace-action);
+  }
+  .master-data-panel .master-data-table-band {
+    border-color: var(--workspace-divider);
+    background: var(--workspace-table-header);
+    color: #475467;
+  }
+
+  .admin-workspace-content .finance-workspace,
+  .admin-workspace-content .workflow-project { gap: 14px; }
+  .admin-workspace-content .finance-card { padding: 14px; }
+  .admin-workspace-content .finance-card > h2 { margin-bottom: 9px; }
+  .admin-workspace-content .finance-workspace > header { padding-bottom: 10px; }
+  .admin-workspace-content .finance-stats { gap: 8px; }
+  .admin-workspace-content .finance-stats article {
+    gap: 5px;
+    padding: 10px 12px;
+    border-color: var(--workspace-border);
+    border-radius: var(--workspace-radius);
+    background: white;
+  }
+  .admin-workspace-content .finance-stats strong { color: var(--workspace-text); font-size: 18px; }
+  .admin-workspace-content .finance-empty { padding: 12px; }
+  .admin-workspace-content :is(.finance-error, .finance-attention, .finance-success) { padding: 8px 12px; border-radius: 5px; }
+
+  .admin-workspace-content dialog:not(:has(.quotation-paper, .contract-document)),
+  .admin-finance-dialog,
+  body:has(.admin-workspace) .confirm-modal {
+    border: 1px solid var(--workspace-border);
+    border-radius: 8px;
+    padding: 16px;
+    gap: 12px;
+    font-size: 13px;
+  }
+  :is(.admin-finance-dialog, body:has(.admin-workspace) .confirm-modal) h2 { font-size: 17px; font-weight: 700; }
+  .admin-finance-dialog .finance-card { padding: 14px; border-radius: 6px; box-shadow: none; }
+  .admin-finance-dialog :is(.finance-form fieldset, .finance-form-grid) { gap: 12px; }
+  .admin-finance-dialog :is(.finance-primary, .finance-secondary),
+  body:has(.admin-workspace) .confirm-modal button {
+    height: auto;
+    min-height: 32px;
+    padding: 6px 10px;
+    border-radius: 5px;
+    font-size: 12px;
+  }
+  .admin-finance-dialog .finance-form :is(input:not([type=checkbox], [type=radio]), select, textarea) {
+    padding: 6px 9px;
+    border-color: #c9d2dd;
+    border-radius: 4px;
+  }
+
+  @media (max-width: 600px) {
+    .admin-workspace-content .payout-page-tables table { min-width: 500px; }
+    .admin-workspace-content .project-owner-shares td { white-space: nowrap; }
+  }
+
+  @media (max-width: 1023px) {
+    .admin-workspace-toolbar { min-height: 48px; }
+  }
+}

@@ -103,6 +103,7 @@ async function getAccessToken(mailConfig) {
 }
 
 async function sendMail({ accessToken, mailConfig, name, email, message }) {
+  if (require('../config/workspace').current().mode === 'practice') throw Object.assign(new Error('Contact emails are disabled in the practice workspace.'), { statusCode: 400 });
   if (!mailConfig.senderEmail) {
     throw new ContactError('MS_SENDER_EMAIL is missing.');
   }

@@ -10,8 +10,9 @@ import SignaturePad from './SignaturePad';
 const field = 'w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-950';
 
 export default function QuotationResponsePanel({ quotation, token, onResponse, onPrintQuotation, onDecideLater }) {
-  const reviewBeforeAcceptance = quotation.document.quoteType === 'pos' && quotation.document.clientFlow !== 'quotation_only';
+  const reviewBeforeAcceptance = (quotation.document.quoteType === 'pos' || quotation.document.paymentMilestones) && quotation.document.clientFlow !== 'quotation_only';
   const quotationOnly = quotation.document.clientFlow === 'quotation_only';
+  const revisionsRemaining = quotation.revisionRequestsRemaining ?? 2;
   const followUpMessage = 'You will receive another email from Zero One with your contract, payment details, and terms.';
   const [action, setAction] = useState(() => new URLSearchParams(window.location.search).get('sign') === '1' && !quotationOnly && quotation.clientResponse?.current && quotation.clientResponse.action === 'accept' && !quotation.clientResponse.signedAt ? 'sign' : '');
   const [signingSession, setSigningSession] = useState(() => readSigningSession(token, quotation.documentVersion));
@@ -179,10 +180,11 @@ export default function QuotationResponsePanel({ quotation, token, onResponse, o
       <p className="mt-2 text-sm text-slate-600">Verify your email address using the code sent to your inbox before confirming your response.</p>
       <div className="mt-4 flex flex-wrap gap-3">
         <button className="admin-brand-surface rounded-lg px-5 py-3 text-sm font-bold disabled:opacity-50" type="button" disabled={busy} onClick={() => { setAction('accept'); setChallenge(null); setError(''); setMessage(''); }}>Accept Quotation</button>
-        <button className="rounded-lg border border-slate-300 px-5 py-3 text-sm font-bold text-[#514568] disabled:opacity-50" type="button" disabled={busy} onClick={() => { setAction('requote'); setChallenge(null); setError(''); setMessage(''); }}>Request a Revision</button>
+        <button className="rounded-lg border border-slate-300 px-5 py-3 text-sm font-bold text-[#514568] disabled:opacity-50" type="button" disabled={busy || revisionsRemaining === 0} onClick={() => { setAction('requote'); setChallenge(null); setError(''); setMessage(''); }}>Request a Revision</button>
         <button className="rounded-lg border border-slate-300 px-5 py-3 text-sm font-bold text-slate-600" type="button" onClick={decideLater}>Decide Later</button>
       </div>
-      {deferred && <p className="mt-4 text-sm text-slate-600" role="status">You can return to this link before it expires to accept or request a revision. No response has been submitted.</p>}
+      <p className="mt-4 text-sm text-slate-600">{revisionsRemaining === 0 ? <>Both revision requests have been used. You can still accept this quotation or contact <a className="font-bold underline" href="mailto:sales@zerooneitinc.com">sales@zerooneitinc.com</a> for assistance.</> : `You can request up to two revisions for this quotation. ${revisionsRemaining} revision request${revisionsRemaining === 1 ? '' : 's'} remaining.`}</p>
+      {deferred && <p className="mt-4 text-sm text-slate-600" role="status">You can return to this link before it expires to accept{revisionsRemaining > 0 ? ' or request a revision' : ''}. No response has been submitted.</p>}
       </>}
       {action && <dialog
         ref={dialogRef}
@@ -199,6 +201,7 @@ export default function QuotationResponsePanel({ quotation, token, onResponse, o
         </div>
         {confirmRequote ? <section aria-label="Revision confirmation">
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
+            <p className="mb-2">This will use {revisionsRemaining === 1 ? 'your final revision request' : 'one of your two revision requests'} for this quotation.</p>
             <p className="font-bold">This link will no longer be available once your request is sent.</p>
             <p className="mt-2">You can download a copy of this quotation for your records before proceeding. Zero One will review your requested changes and send you a new link to the updated quotation.</p>
           </div>

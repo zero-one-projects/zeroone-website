@@ -1,0 +1,78 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import QuotationsPanel from './QuotationsPanel';
+const originalFetch = global.fetch;
+afterEach(() => { global.fetch = originalFetch; jest.restoreAllMocks(); });
+function step(label) { fireEvent.click(within(screen.getByRole('navigation', { name: 'Quotation steps' })).getByRole('button', { name: new RegExp(label) })); }
+async function editor() {
+  global.fetch = jest.fn(async (url, options = {}) => ({ ok: true, json: async () => options.method === 'POST' ? { quotation: { id: 1, reference: 'ZO-TEST', document: JSON.parse(options.body).document } } : { quotations: [], defaultContractText: 'Project agreement', defaultContractTexts: { project: 'Project agreement' } } }));
+  render(<QuotationsPanel token="test" />);
+  await screen.findByText(/No quotations yet/);
+  fireEvent.change(screen.getByLabelText('Quotation type'), { target: { value: 'project' } });
+}
+test('only the selected step is visible and draft values survive Back and Next', async () => {
+  await editor();
+  expect(screen.getByLabelText('Project / quotation title')).toBeVisible();
+  expect(screen.getByLabelText('Project amount (PHP)')).not.toBeVisible();
+  expect(screen.getByLabelText('Quotation preview')).not.toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Save Quotation' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Project / quotation title'), { target: { value: 'Inventory system' } });
+  fireEvent.change(screen.getByLabelText('Client / company name'), { target: { value: 'Test Client' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Next: Scope & Features →' }));
+  expect(screen.getByRole('button', { name: 'Add feature / module' })).toBeVisible();
+  expect(screen.getByLabelText('Project / quotation title')).not.toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+  expect(screen.getByLabelText('Project / quotation title')).toHaveValue('Inventory system');
+  expect(screen.getByLabelText('Client / company name')).toHaveValue('Test Client');
+  step('Review & Generate');
+  expect(screen.getByRole('button', { name: 'Save Quotation' })).toBeVisible();
+  expect(screen.getByLabelText('Quotation preview')).toBeVisible();
+});
+test('Next validates the current step and final saving opens the step with a missing field', async () => {
+  await editor();
+  fireEvent.click(screen.getByRole('button', { name: 'Next: Scope & Features →' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Project Details');
+  expect(screen.getByLabelText('Project / quotation title')).toBeVisible();
+  step('Review & Generate');
+  fireEvent.click(screen.getByRole('button', { name: 'Save Quotation' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Project Details before saving');
+  expect(screen.getByLabelText('Project / quotation title')).toBeVisible();
+  expect(global.fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+});
+test('scope, pricing and contract values are retained in the saved quotation across all five steps', async () => {
+  await editor();
+  fireEvent.change(screen.getByLabelText('Project / quotation title'), { target: { value: 'Inventory system' } });
+  fireEvent.change(screen.getByLabelText('Client / company name'), { target: { value: 'Test Client' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Next: Scope & Features →' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add feature / module' }));
+  fireEvent.change(screen.getByLabelText('Sub feature', { exact: true }), { target: { value: 'Stock reports' } });
+  expect(screen.queryByLabelText('Feature 1 inclusion')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('1. Feature'), { target: { value: 'Reporting' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add sub feature' }));
+  fireEvent.change(screen.getByLabelText('Sub feature 2'), { target: { value: 'CSV export' } });
+  expect(screen.queryByLabelText('Feature 1 description')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Next: Pricing & Billing →' }));
+  fireEvent.change(screen.getByLabelText('Project amount (PHP)'), { target: { value: '10000' } });
+  const timeline = screen.getByLabelText('Project timeline');
+  expect(timeline).toBeRequired();
+  fireEvent.change(timeline, { target: { value: '   ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Next: Terms & Contract →' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Pricing & Billing');
+  fireEvent.change(timeline, { target: { value: '10–12 weeks' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Next: Terms & Contract →' }));
+  fireEvent.change(screen.getByLabelText('Bank / payment instructions'), { target: { value: 'Agreed bank details.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Next: Review & Generate →' }));
+  const preview = within(screen.getByLabelText('Quotation preview'));
+  expect(preview.getByText('Stock reports')).toHaveClass('font-normal');
+  expect(preview.getByText('Stock reports').closest('p').textContent).toBe('Stock reports');
+  expect(screen.getByLabelText('Quotation preview')).toHaveTextContent('CSV export');
+  expect(screen.getByLabelText('Quotation total')).toHaveTextContent('10,000');
+  fireEvent.click(screen.getByRole('button', { name: 'Save Quotation' }));
+  await waitFor(() => expect(global.fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(true));
+  const request = global.fetch.mock.calls.find(([, options]) => options?.method === 'POST')[1];
+  const document = JSON.parse(request.body).document;
+  expect(document.projectFeatures[0]).toMatchObject({ category: 'Reporting', title: 'Stock reports', description: '', subFeatures: ['CSV export'] });
+  expect(document.items[0].unitPrice).toBe('10000');
+  expect(document.paymentInstructions).toBe('Agreed bank details.');
+  expect(document.timeline).toBe('10–12 weeks');
+  expect(document.paymentMilestones.map(milestone => milestone.percentage)).toEqual([30, 50, 20]);
+});

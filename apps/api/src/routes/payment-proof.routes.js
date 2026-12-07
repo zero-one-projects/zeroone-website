@@ -9,7 +9,7 @@ const { quotationContract } = require('../utils/quotation-contract');
 const { verifySigningSession } = require('../utils/quotation-signature');
 const { serializeQuotation } = require('../utils/serialize-quotation');
 const { queueNotificationDelivery } = require('../utils/quotation-notifications');
-const { fail, uuid, maxProofBytes, normalizeProofInput, validateProofFile, proofMetadata } = require('../utils/payment-proof');
+const { fail, uuid, maxProofBytes, normalizeProofInput, validateProofFile, proofMetadata, findPendingPaymentProof } = require('../utils/payment-proof');
 const router = express.Router({ mergeParams: true });
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxProofBytes, files: 1, fields: 10, fieldSize: 6000, parts: 12 } }).single('proof');
 router.post('/', (req, res, next) => upload(req, res, error => {
@@ -33,6 +33,7 @@ router.post('/', (req, res, next) => upload(req, res, error => {
         if (existing.quotationId !== row.id || existing.documentHash !== response.documentHash || existing.clientEmail !== response.email || existing.sha256 !== file.sha256 || Number(existing.amountPaid) !== input.amountPaid || existing.paidOn !== input.paidOn || existing.transactionReference !== input.transactionReference || existing.note !== input.note) throw fail('This submission ID was already used. Start a new payment proof submission.', 409);
         return { proof: proofMetadata(existing), created: false };
       }
+      if (await findPendingPaymentProof(row.id, response.documentHash, transaction)) return { pending: true };
       const last = await QuotationPaymentProof.findOne({ where: { quotationId: row.id }, order: [['createdAt', 'DESC']], transaction, logging: false });
       if (last && Date.now() - new Date(last.createdAt).getTime() < 60000) throw fail('Wait 60 seconds before submitting another proof of payment.', 429);
       if (await QuotationPaymentProof.count({ where: { quotationId: row.id, documentHash: response.documentHash }, transaction, logging: false }) >= 20) throw fail('Please contact billing@zerooneitinc.com to submit additional payment records.', 429);
@@ -44,6 +45,7 @@ router.post('/', (req, res, next) => upload(req, res, error => {
       await QuotationNotification.create({ id: crypto.randomUUID(), quotationId: row.id, payload: { action: 'payment_proof', proofId: proof.id, reference } }, { transaction, logging: false });
       return { proof: proofMetadata(proof), created: true };
     });
+    if (result.pending) return res.status(409).json({ paymentProofPending: true, message: 'Your proof of payment is awaiting review.' });
     if (result.created) queueNotificationDelivery();
     return res.status(result.created ? 201 : 200).json({ proof: result.proof, message: 'Your proof of payment has been submitted for review by our Sales and Billing teams. Payment remains subject to verification.' });
   } catch (error) { return next(error); }

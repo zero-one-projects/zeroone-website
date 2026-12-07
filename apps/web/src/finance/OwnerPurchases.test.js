@@ -1,0 +1,52 @@
+import {render,screen,fireEvent,waitFor} from '@testing-library/react';
+import OwnerPurchases from './OwnerPurchases';
+import OwnerPurchaseForm from './OwnerPurchaseForm';
+import {monthlyInstallments} from './installmentSchedule';
+const originalFetch=global.fetch;
+afterEach(()=>{global.fetch=originalFetch;});
+const record={id:'purchase-test',tracking_id:'original-tracking',version:1,card_label:'Paul card 1234',company_owed:'1215.00',company_paid:'300.00',company_remaining:'915.00',owner_card_remaining:'615.00',unagreed_fees:'15.00',original:{id:'original-tracking',description:'Company computer',payer_name:'Paul',amount:'1200.00',currency:'PHP',expense_date:'2026-01-02',reference:'COMPUTER-2026',status:'approved',remaining:'900.00',payments:[{id:'company-payment',payment_date:'2026-02-03',amount:'300.00',reference:'COMPANY-PAYMENT'}]},installments:[{id:'installment-test',sequence_number:1,due_on:'2026-02-02',principal:'600.00',interest_amount:'10.00',fee_amount:'5.00',owner_paid:'0.00',owner_remaining:'615.00',status:'overdue',payments:[]}],documents:[]};
+const response=payload=>({ok:true,json:async()=>payload});
+test('monthly schedule preserves cents and handles month-end due dates',()=>{
+ const rows=monthlyInstallments('1000.01',3,'2026-01-31');
+ expect(rows.map(r=>r.dueOn)).toEqual(['2026-01-31','2026-02-28','2026-03-31']);
+ expect(rows.map(r=>r.principal)).toEqual(['333.33','333.33','333.35']);
+ expect(()=>monthlyInstallments('1000',0,'2026-01-31')).toThrow();
+ expect(()=>monthlyInstallments('1000',3,'2026-02-30')).toThrow();
+});
+test('view-only purchase tracking separates owner card debt from the company obligation',async()=>{
+ global.fetch=jest.fn(async()=>response({purchases:[record],people:[],canEdit:false,canPost:false}));
+ render(<OwnerPurchases token="view-only"/>);
+ fireEvent.click(await screen.findByRole('button',{name:'View Purchase'}));
+ expect(screen.getByText('₱915.00')).toBeInTheDocument();expect(screen.getByText('₱615.00')).toBeInTheDocument();
+ expect(screen.getByRole('heading',{name:'Owner Credit Card Installment Schedule'})).toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Record Owner Card Payment'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Record Company Reimbursement'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Add Owner-Funded Purchase'})).not.toBeInTheDocument();
+});
+test('company fee coverage requires an explicit agreement and personal payments use a separate endpoint',async()=>{
+ global.fetch=jest.fn(async()=>response({purchases:[record],people:[],canEdit:true,canPost:false}));
+ render(<OwnerPurchases token="ceo"/>);
+ fireEvent.click(await screen.findByRole('button',{name:'View Purchase'}));
+ fireEvent.click(screen.getByRole('button',{name:'Agree Company Fees'}));
+ expect(screen.getByLabelText('Company agreed to reimburse this installment’s interest and fees')).not.toBeChecked();
+ expect(screen.getByLabelText('Written company agreement / authorization')).toBeRequired();
+ fireEvent.click(screen.getByRole('button',{name:'Cancel'}));
+ fireEvent.click(screen.getByRole('button',{name:'Record Owner Card Payment'}));
+ fireEvent.change(screen.getByLabelText('Owner card payment amount'),{target:{value:'100.00'}});
+ fireEvent.change(screen.getByLabelText('Owner card payment date'),{target:{value:'2026-02-02'}});
+ fireEvent.change(screen.getByLabelText('Owner card payment reference'),{target:{value:'PERSONAL-CARD-REF'}});
+ fireEvent.submit(screen.getByRole('heading',{name:'Record owner’s card installment payment'}).closest('form'));
+ await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/owner-purchases/purchase-test/installments/installment-test/payments'),expect.objectContaining({method:'POST'})));
+ expect(fetch.mock.calls.some(([url])=>url.includes('/journals')||url.includes('/movements'))).toBe(false);
+});
+test('purchase entry generates principal separately from interest and fees',()=>{
+ render(<OwnerPurchaseForm people={[{id:2,name:'Paul'}]} onSave={jest.fn()} onCancel={jest.fn()} upload={jest.fn()}/>);
+ fireEvent.change(screen.getByLabelText('Original purchase cost'),{target:{value:'1200.00'}});
+ fireEvent.change(screen.getByLabelText('Number of installments'),{target:{value:'2'}});
+ fireEvent.change(screen.getByLabelText('First installment due date'),{target:{value:'2026-02-02'}});
+ fireEvent.click(screen.getByRole('button',{name:'Generate Schedule'}));
+ expect(screen.getByLabelText('Installment 1 principal')).toHaveValue(600);
+ expect(screen.getByLabelText('Installment 2 principal')).toHaveValue(600);
+ expect(screen.getByLabelText('Installment 1 interest')).toHaveValue(0);
+ expect(screen.getByLabelText('Installment 1 fees')).toHaveValue(0);
+});

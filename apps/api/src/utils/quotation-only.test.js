@@ -20,6 +20,7 @@ test('quotation-only API verifies acceptance, records history, queues follow-up 
   mock.method(sequelize, 'transaction', async (_, fn) => fn({ LOCK: { UPDATE: 'UPDATE' } }));
   mock.method(Quotation, 'findOne', async () => row);
   mock.method(QuotationVerification, 'findByPk', async () => challenge);
+  mock.method(QuotationResponseHistory, 'findAll', async () => history.map(response => ({ response })));
   mock.method(QuotationResponseHistory, 'findOrCreate', async (query) => { history.push(query.defaults.response); return [{}]; });
   mock.method(QuotationNotification, 'create', async (job) => { jobs.push(job.payload); });
   mock.method(require('./quotation-notifications'), 'queueNotificationDelivery', () => {});

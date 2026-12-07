@@ -4,6 +4,10 @@ const { sequelize } = require('../config/database');
 const { BillingStatement, BillingDeletionVerification } = require('../models');
 const { documentHash, codeHash } = require('./quotation-response');
 const { serializeBill } = require('./billing');
+const { billingStatus } = require('./billing-status');
+function requireDeletableBills(rows) {
+  if (rows.some(row => !billingStatus(row).canShare)) throw fail(409, 'Billing statements cannot be deleted after the due date or once marked as paid. Preview and download remain available.');
+}
 const deletionMailbox = 'billing@zerooneitinc.com';
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 function normalizeBillingDeletionIds(value) {
@@ -35,6 +39,7 @@ async function requestBillingDeletion(value, adminId, send = sendBillingDeletion
   const prepared = await sequelize.transaction({ logging: false }, async transaction => {
     const rows = await BillingStatement.findAll({ where: { id: ids }, order: [['id', 'ASC']], transaction, lock: transaction.LOCK.UPDATE, logging: false });
     if (rows.length !== ids.length) throw fail(404, 'One or more billing statements are unavailable. Refresh the list.');
+    requireDeletableBills(rows);
     const last = await BillingDeletionVerification.findOne({ where: { adminId: String(adminId) }, order: [['createdAt', 'DESC']], transaction, logging: false });
     if (last && Date.now() - new Date(last.createdAt).getTime() < 60000) throw fail(429, 'Wait 60 seconds before requesting another billing deletion code.');
     const recent = await BillingDeletionVerification.count({ where: { createdAt: { [Op.gte]: new Date(Date.now() - 600000) } }, transaction, logging: false });
@@ -59,11 +64,13 @@ async function confirmBillingDeletion(value, adminId, challengeId, code) {
   const result = await sequelize.transaction({ logging: false }, async transaction => {
     const rows = await BillingStatement.findAll({ where: { id: ids }, order: [['id', 'ASC']], transaction, lock: transaction.LOCK.UPDATE, logging: false });
     if (rows.length !== ids.length) return { status: 404, message: 'One or more billing statements are unavailable. Refresh the list.' };
+    requireDeletableBills(rows);
     const challenge = await BillingDeletionVerification.findByPk(challengeId, { transaction, lock: transaction.LOCK.UPDATE, logging: false });
     if (!challenge || !challenge.deliveredAt || challenge.consumedAt || challenge.attempts >= 5 || Date.now() >= new Date(challenge.expiresAt).getTime()) return { status: 400, message: 'This deletion code is invalid or expired. Request a new code.' };
     if (challenge.adminId !== String(adminId) || JSON.stringify(challenge.selection) !== JSON.stringify(ids) || challenge.selectionHash !== billingDeletionVersion(rows, adminId)) return { status: 409, message: 'The selection or a statement changed, or the code belongs to another administrator. Request a new code.' };
     await challenge.update({ attempts: challenge.attempts + 1 }, { transaction, logging: false });
     if (!crypto.timingSafeEqual(Buffer.from(codeHash(challengeId, code), 'hex'), Buffer.from(challenge.codeHash, 'hex'))) return { status: 400, message: 'Incorrect deletion code. Check the billing email and try again.' };
+    for (const row of rows) await require('./record-activity').recordBilling(row, adminId, 'billing.deleted', transaction);
     await BillingStatement.destroy({ where: { id: ids }, transaction, logging: false });
     await challenge.update({ consumedAt: new Date() }, { transaction, logging: false });
     return { status: 200, message: `${ids.length === 1 ? 'Billing statement deleted. Its client link is' : `${ids.length} billing statements deleted. Their client links are`} no longer available.` };

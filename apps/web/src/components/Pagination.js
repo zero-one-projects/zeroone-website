@@ -1,5 +1,6 @@
 function Pagination({
   currentPage,
+  variant,
   itemLabel = 'items',
   onPageChange,
   pageSize,
@@ -9,6 +10,11 @@ function Pagination({
   const safeCurrentPage = Math.min(Math.max(currentPage, 1), totalPages);
   const startItem = totalItems ? (safeCurrentPage - 1) * pageSize + 1 : 0;
   const endItem = Math.min(safeCurrentPage * pageSize, totalItems);
+
+  if (variant === 'quotation') {
+    const pages = [...new Set([1, safeCurrentPage - 1, safeCurrentPage, safeCurrentPage + 1, totalPages])].filter(page => page > 0 && page <= totalPages).sort((a, b) => a - b);
+    return <nav className="quotation-list-pagination" aria-label="Pagination"><span>Showing {startItem}–{endItem} of {totalItems} {itemLabel}</span><div><button type="button" aria-label="Previous page" disabled={safeCurrentPage <= 1} onClick={() => onPageChange(safeCurrentPage - 1)}>‹</button>{pages.map((page, index) => <span key={page}>{index > 0 && page > pages[index - 1] + 1 && <span className="quotation-page-gap">…</span>}<button type="button" aria-label={`Page ${page}`} aria-current={page === safeCurrentPage ? 'page' : undefined} onClick={() => onPageChange(page)}>{page}</button></span>)}<button type="button" aria-label="Next page" disabled={safeCurrentPage >= totalPages} onClick={() => onPageChange(safeCurrentPage + 1)}>›</button></div></nav>;
+  }
 
   if (totalItems <= pageSize) {
     return (

@@ -1,3 +1,5 @@
+const { businessContractLines } = require('../../../web/src/utils/businessModels.mjs');
+const { developmentLines } = require('../../../web/src/utils/developmentTerms.mjs');
 const PDFDocument = require('pdfkit');
 const { posContractRows } = require('./pos-contract-summary');
 const { style, registerFonts, bodyLineGap, drawLetterhead } = require('./pos-contract-pdf-layout');
@@ -36,6 +38,7 @@ function renderPosSignatureAnnex({ document, signature, reference, providerAccep
       body(`Contract PDF: ${document.contractPdf.fileName}`);
       paragraph('This signature page records acceptance of the PDF contract preceding it and its linked quotation.');
       if (document.monthlySubscription?.notice) paragraph(document.monthlySubscription.notice.replaceAll('₱', 'PHP '));
+      for (const line of [...businessContractLines(document), ...developmentLines(document)]) paragraph(line);
       if (document.posUpgradeTerms) clause(require('./pos-upgrade').title, document.posUpgradeTerms);
       if (document.acceptancePolicy) {
         clause(document.acceptancePolicy.title, document.acceptancePolicy.terms);

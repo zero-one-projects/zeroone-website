@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import QuotationPayments from './QuotationPayments';
 const originalFetch = global.fetch;
 const originalCrypto = window.crypto;
+const { defaultMilestones } = require('../utils/developmentTerms');
 const quotation = { id: 42, reference: 'POS-42', documentVersion: 'signed-version', document: { currency: 'PHP' }, contractState: { clientSignedAt: '2026-11-05T00:00:00Z' } };
 let uuid;
 beforeEach(() => {
@@ -9,6 +10,30 @@ beforeEach(() => {
   Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: () => `12345678-1234-4234-8234-${String(++uuid).padStart(12, '0')}` } });
 });
 afterEach(() => { global.fetch = originalFetch; Object.defineProperty(window, 'crypto', { configurable: true, value: originalCrypto }); });
+
+test('project payment verification selects a milestone and readiness requires confirmation plus the full upfront amount', async () => {
+  const project = { ...quotation, document: { currency: 'PHP', quoteType: 'project', total: 10000, paymentMilestones: defaultMilestones() } };
+  const payments = [{ id: 'partial', amount: 1000, milestoneId: 'upfront', milestoneName: 'Upfront Payment', currency: 'PHP', status: 'paid', paymentDate: '2026-01-05', verifiedBy: { name: 'Admin' }, verifiedAt: '2026-01-05T01:00:00Z' }];
+  global.fetch = jest.fn(async (url, options = {}) => {
+    if (options.method === 'POST') payments.push({ ...JSON.parse(options.body), id: 'balance', currency: 'PHP', milestoneName: 'Upfront Payment', verifiedBy: { name: 'Admin' }, verifiedAt: '2026-01-05T02:00:00Z', status: 'paid' });
+    return { ok: true, json: async () => ({ payments: [...payments], paymentStatus: 'partial' }) };
+  });
+  const { rerender } = render(<QuotationPayments token="admin-token" quotation={project} />);
+  await screen.findByText('Partially paid');
+  expect(screen.getByRole('status')).toHaveTextContent('administrator confirmation required');
+  fireEvent.click(screen.getByRole('button', { name: 'Verify Payment' }));
+  expect(screen.getByLabelText('Payment milestone')).toHaveValue('upfront');
+  expect(screen.getByLabelText('Amount received (PHP)')).toHaveValue(2000);
+  fireEvent.change(screen.getByLabelText('Reference number'), { target: { value: 'UPFRONT-BALANCE' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm Payment Verification' }));
+  await screen.findByText('Payment verified and recorded.');
+  const sent = JSON.parse(global.fetch.mock.calls.find(([, options]) => options.method === 'POST')[1].body);
+  expect(sent.milestoneId).toBe('upfront'); expect(sent.amount).toBe(2000);
+  await waitFor(() => expect(screen.getAllByRole('status')[0]).toHaveTextContent('administrator confirmation required'));
+  rerender(<QuotationPayments token="admin-token" quotation={{ ...project, contractState: { ...project.contractState, status: 'finalized' } }} />);
+  expect(screen.getAllByRole('status')[0]).toHaveTextContent('Ready for development');
+  expect(screen.getByText('Partially paid')).toBeInTheDocument();
+});
 function completeDetails() {
   fireEvent.change(screen.getByLabelText('Payment date'), { target: { value: '2026-01-05' } });
   fireEvent.change(screen.getByLabelText('Amount received (PHP)'), { target: { value: '1500.50' } });

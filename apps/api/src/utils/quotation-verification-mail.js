@@ -5,6 +5,10 @@ const { clientAcceptanceMessage, clientSignedMessage, clientContractConfirmedMes
 const { recurringChargeText } = require('./quotation-pricing');
 
 async function sendGraphMail(message, saveToSentItems = false, options = {}) {
+  if (require('../config/workspace').current().mode === 'practice') {
+    await require('../finance/db').run('INSERT INTO practice_outbox (message) VALUES (:message)', { message: JSON.stringify(message) });
+    return;
+  }
   const stored = await MailConfig.findOne({ order: [['id', 'ASC']] });
   const tenantId = stored?.tenantId || process.env.MS_TENANT_ID;
   const clientId = stored?.clientId || process.env.MS_CLIENT_ID;

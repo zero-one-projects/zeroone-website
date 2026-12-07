@@ -1,8 +1,22 @@
+import { defaultBusinessTerms, monthlySubscriptionCommencement, recurringFeeLabel } from './businessModels.mjs';
+import { defaultMilestones, featureCharges, projectFeeDescription } from './developmentTerms';
 export const defaultHardwareTerms = 'ZeroOne will purchase and supply the hardware listed in the approved quotation for the Client. Hardware specifications, quantities, prices, delivery arrangements, and applicable supplier or manufacturer warranties shall be confirmed in writing before purchase.\n\nHardware charges are payable in full before ZeroOne places the order. Hardware costs are included in the quoted one-time charges and are separate from the recurring subscription fee.';
 
 export const defaultPosPaymentTerms = 'The one-time POS setup fee is payable in full (100%) upon signing the agreement and before the commencement of system setup and configuration.\n\nThe monthly subscription fee will commence only upon the official Go-Live of the POS system, in accordance with the signed agreement.\n\nPayment is subject to verification and confirmation by Zero One Information Technology Inc.';
 
 export const defaultBillingCommencement = 'After the official system go-live date.';
+
+export const additionalMonthlyChargeLabel = 'Additional monthly subscription charge';
+
+const oneTimeItemLabels = { setup: 'Setup fee', addon: 'Additional feature', hardware: 'Hardware', milestone: 'Milestone payment' };
+
+export function quotationItemDescription(item, document) {
+  if ((!document.quoteType || document.quoteType === 'project') && (!item.chargeType || item.chargeType === 'one_time')) return projectFeeDescription(item);
+  if (item.description?.trim()) return item.description;
+  if (item.subscriptionRole === 'additional') return additionalMonthlyChargeLabel;
+  if (item.chargeType === 'recurring') return recurringFeeLabel(document);
+  return oneTimeItemLabels[item.chargeType] || 'One-time charge';
+}
 
 export function quotationTotals(document) {
   const amounts = document.items.map((item) => {
@@ -10,7 +24,7 @@ export function quotationTotals(document) {
     const price = Math.round((Number(item.unitPrice) || 0) * 100);
     return Math.round(quantity * price);
   });
-  const subtotal = amounts.reduce((sum, value, index) => sum + (document.items[index].chargeType === 'recurring' ? 0 : value), 0);
+  const subtotal = amounts.reduce((sum, value, index) => sum + (document.items[index].chargeType === 'recurring' ? 0 : value), 0) + featureCharges(document).reduce((sum, feature) => sum + Math.round(feature.amount * 100), 0);
   const recurringSubtotal = amounts.reduce((sum, value, index) => sum + (document.items[index].chargeType === 'recurring' ? value : 0), 0);
   const discount = Math.round((Number(document.discount) || 0) * 100);
   const taxRate = Math.round((Number(document.taxRate) || 0) * 100) / 100;
@@ -27,9 +41,9 @@ export function newQuotation() {
   const later = new Date(today);
   later.setDate(later.getDate() + 15);
   const localDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  return { title: '', clientFlow: 'quotation_only', quoteType: 'project', billingPeriod: 'monthly', clientName: '', clientEmail: '', clientAddress: '',
+  return { title: '', clientFlow: 'full', quoteType: 'project', businessTerms: defaultBusinessTerms('project'), paymentMilestones: defaultMilestones(), projectFeatures: [], billingPeriod: 'monthly', clientName: '', clientEmail: '', clientAddress: '',
     issuedOn: localDate(today), validUntil: localDate(later), currency: 'PHP',
-    items: [{ description: '', quantity: 1, unitPrice: 0 }], discount: 0, taxRate: 0, notes: '', timeline: '', paymentInstructions: undefined, initialPaymentPercent: 20 };
+    items: [{ description: '', quantity: 1, unitPrice: 0 }], discount: 0, taxRate: 0, notes: '', timeline: '', paymentInstructions: undefined, initialPaymentPercent: 30 };
 }
 
 export function monthlySubscriptionSummary(document) {
@@ -43,10 +57,9 @@ export function monthlySubscriptionSummary(document) {
   return { currentAmount: current / 100, additionalAmount: (revised - current) / 100, revisedAmount: revised / 100, systemName: config.systemName || (document.quoteType === 'pos' ? 'POS System' : document.quoteType === 'sync_court' ? 'Sync Court' : 'System') };
 }
 
-export function configureMonthlySubscription(document, changes = {}) {
+export function configureMonthlySubscription(document, { additionalDescription, ...changes } = {}) {
   const recurring = document.items.filter(item => item.chargeType === 'recurring');
-  const initialPos = document.quoteType === 'pos' && document.posPurpose === 'new';
-  const config = { currentAmount: initialPos ? 0 : quotationTotals(document).recurringSubtotal, additionalAmount: initialPos ? quotationTotals(document).recurringSubtotal : 0, systemName: document.quoteType === 'pos' ? 'POS System' : document.quoteType === 'sync_court' ? 'Sync Court' : 'System', ...document.monthlySubscription, ...changes };
+  const config = { currentAmount: quotationTotals(document).recurringSubtotal, additionalAmount: 0, systemName: document.quoteType === 'pos' ? 'POS System' : document.quoteType === 'sync_court' ? 'Sync Court' : 'System', ...document.monthlySubscription, ...changes };
   let base = recurring.find(item => item.subscriptionRole === 'current');
   if (!base && recurring.length === 1) base = recurring[0];
   if (!base && recurring.length > 1) {
@@ -55,12 +68,14 @@ export function configureMonthlySubscription(document, changes = {}) {
     base = { description: 'Base Monthly Subscription', scope };
   }
   const addition = recurring.find(item => item.subscriptionRole === 'additional');
-  const keepAddition = Number(config.additionalAmount) > 0 || Boolean(addition?.scope?.length || (addition?.description?.trim() && addition.description !== 'Additional monthly subscription charge'));
+  const description = additionalDescription ?? addition?.description ?? '';
+  const keepAddition = Number(config.additionalAmount) > 0 || Boolean(addition?.scope?.length || (description && description !== additionalMonthlyChargeLabel));
   const items = [...document.items.filter(item => item.chargeType !== 'recurring'),
     { ...base, description: base?.description || 'Base Monthly Subscription', chargeType: 'recurring', subscriptionRole: 'current', quantity: 1, unitPrice: config.currentAmount },
-    ...(keepAddition ? [{ ...addition, description: addition?.description || 'Additional monthly subscription charge', chargeType: 'recurring', subscriptionRole: 'additional', quantity: 1, unitPrice: config.additionalAmount }] : [])];
+    ...(keepAddition ? [{ ...addition, description: description || additionalMonthlyChargeLabel, chargeType: 'recurring', subscriptionRole: 'additional', quantity: 1, unitPrice: config.additionalAmount }] : [])];
   if (items.length > 100) throw new Error('Remove a line item to make room for the current subscription and additional monthly charge.');
-  return { ...document, billingPeriod: 'monthly', monthlySubscription: config, items, contractDetails: { ...document.contractDetails, billingCommencement: document.posPurpose === 'upgrade' ? `The new permanent monthly subscription takes effect after client approval and electronic signing, from ${document.contractDetails?.effectiveDate || 'the agreed upgrade effective date'}.` : `The ${Number(config.additionalAmount) > 0 ? 'revised monthly subscription' : 'monthly subscription'} will only commence after the official Go-Live of your ${config.systemName || 'System'}.` } };
+  const billingCommencement = monthlySubscriptionCommencement({ ...document, monthlySubscription: config });
+  return { ...document, billingPeriod: 'monthly', monthlySubscription: config, items, contractDetails: { ...document.contractDetails, billingCommencement } };
 }
 
 
@@ -69,7 +84,7 @@ export function quotationPaymentSummary(quotation) {
   const document = quotation.document;
   const totalCents = Math.round(Number(document.total) * 100);
   const match = (!document.quoteType || document.quoteType === 'project') ? quotation.contractText?.replace(/\*\*/g, '').match(/\b(\d+(?:\.\d+)?)%\s*(?:[-–—]\s*)?(?:Down Payment|Upfront payment)/i) : null;
-  const raw = document.initialPaymentPercent ?? match?.[1];
+  const raw = document.paymentMilestones?.[0]?.percentage ?? document.initialPaymentPercent ?? match?.[1];
   const value = raw === undefined || raw === null || raw === '' ? null : Number(raw);
   const initialPercent = value !== null && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
   const dueCents = initialPercent === null ? null : Math.round(totalCents * initialPercent / 100);

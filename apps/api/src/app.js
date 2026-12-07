@@ -30,6 +30,18 @@ app.use(
 );
 app.use(cors());
 app.use(express.json({ limit: '512kb' }));
+app.get('/api/workspace', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ mode: require('./config/workspace').current().mode });
+});
+app.get('/api/admin/practice/emails', require('./middleware/auth').requireAuth, require('./finance/policy').finance, async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    if (require('./config/workspace').current().mode !== 'practice') return res.status(404).json({ message: 'Practice inbox is not available.' });
+    const rows = await require('./finance/db').rows('SELECT id,message,created_at FROM practice_outbox ORDER BY id DESC LIMIT 30');
+    res.json({ emails: rows.map(row => ({ ...row, message: require('./finance/db').json(row.message) })) });
+  } catch (error) { next(error); }
+});
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev', {
   // Client link tokens are credentials; omit their URLs from access logs.
   skip: (req) => req.originalUrl.startsWith('/api/quotations/') || req.originalUrl.startsWith('/api/billing/')
@@ -42,6 +54,11 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use('/api/about-content', aboutContentRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/auth', authRoutes);
+const financeRoutes = require('./finance/routes');
+app.use('/api/auth/owner-setup', financeRoutes.setupRouter);
+app.use('/api/admin/finance-operations', require('./finance/operations-routes'));
+app.use('/api/admin/finance', financeRoutes.router);
+app.use('/api/owner', financeRoutes.ownerRouter);
 app.use('/api/chat', chatRoutes);
 app.use('/api/contact', contactRoutes);
 app.use('/api/admin/chat-knowledge', chatKnowledgeRoutes);
@@ -50,6 +67,8 @@ app.use('/api/health', healthRoutes);
 app.use('/api/admin/quotations', quotationRoutes);
 app.use('/api/admin/quotations', require('./routes/payment-verification.routes'));
 app.use('/api/admin/quotation-notifications', require('./routes/quotation-activity.routes'));
+app.use('/api/admin/master-data', require('./master-data/routes').router);
+app.use('/api/admin/subscription-systems', require('./master-data/routes').catalog);
 app.use('/api/admin/clients', require('./routes/client-records.routes'));
 app.use('/api/billing', require('./routes/public-billing.routes'));
 app.use('/api/admin/billing', require('./routes/billing.routes'));

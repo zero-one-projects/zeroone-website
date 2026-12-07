@@ -164,7 +164,7 @@ function renderBillingPdf(bill) {
       }
       if (d.notes) { y += 18; heading('Notes'); flowing(d.notes); }
       y += 8;
-      if (d.kind !== 'manual') { flowing('This statement covers the full monthly recurring subscription charge. Setup fees and additional one-time features are excluded.', { size: 8 }); y += 5; }
+      if (d.billingKind === 'monthly' || d.kind !== 'manual') { flowing(d.recurringKind === 'maintenance' ? 'This statement covers the full monthly maintenance charge. Development, hardware and other one-time charges are excluded.' : 'This statement covers the full monthly recurring subscription charge. Setup fees and additional one-time features are excluded.', { size: 8 }); y += 5; }
       flowing('Please send payment confirmation or billing questions to billing@zerooneitinc.com.', { size: 8 });
       if (nonVat) { y += 5; flowing(nonVatBillingNote, { size: 8 }); }
       flowing('This billing statement is not proof of payment.', { size: 8 });

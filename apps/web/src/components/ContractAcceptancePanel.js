@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ConfirmModal from './ConfirmModal';
 import { getApiBaseUrl } from '../utils/apiBaseUrl';
 export default function ContractAcceptancePanel({ quotation, token, dirty, onUpdated }) {
+  const panel = useRef(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -36,7 +37,7 @@ export default function ContractAcceptancePanel({ quotation, token, dirty, onUpd
       else { const anchor = document.createElement('a'); anchor.href = url; anchor.download = `${quotation.reference}-${copy === 'client' ? 'client-signed-original' : state.status === 'finalized' ? 'final' : 'signed'}.pdf`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
     } catch (failure) { setError(failure.message); } finally { setDownloading(false); }
   }
-  return <section className="rounded-xl border border-slate-200 bg-white p-5 text-sm" aria-label="Contract acceptance and status">
+  return <section ref={panel} className="rounded-xl border border-slate-200 bg-white p-5 text-sm" aria-label="Contract acceptance and status">
     <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-bold">Contract acceptance</h3><span className={`rounded-full px-3 py-1 font-bold ${state.status === 'finalized' ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{state.status === 'finalized' ? 'Finalized and locked' : locked ? policy ? 'Pending Admin Confirmation' : 'Signed and locked' : state.providerAcceptance ? 'ZeroOne confirmed · Awaiting client signature' : 'Awaiting client signature'}</span></div>
     <p className="mt-3">Provider: {quotation.document.providerProfile?.name || 'Zero One Information Technology Inc.'}</p><p className="mt-1">Client: {quotation.document.clientName}</p>
     {state.clientSignedAt && <p className="mt-2">Client signed: {time(state.clientSignedAt)} (Manila)</p>}
@@ -48,6 +49,6 @@ export default function ContractAcceptancePanel({ quotation, token, dirty, onUpd
     {state.status === 'finalized' && <button type="button" className="ml-3 mt-4 text-sm font-bold text-[#514568] underline" disabled={downloading} onClick={() => download('client')}>Download client-signed original</button>}
     {state.pdfSha256 && <p className="mt-3 break-all text-xs text-slate-500">Recorded PDF SHA-256: {state.pdfSha256}</p>}
     {error && <p className="mt-3 text-rose-800" role="alert">{error}</p>}
-    <ConfirmModal isOpen={confirm} title="Confirm agreement?" message={`Confirm that you reviewed the original client-signed agreement for ${quotation.document.clientName}. Your name and confirmation date will be recorded separately, the agreement will be finalized and locked, and the client will be notified. Payment verification is separate.`} confirmLabel="Confirm Agreement" onConfirm={confirmAcceptance} onCancel={() => setConfirm(false)} />
+    <ConfirmModal portalTarget={panel.current?.closest('dialog')} isOpen={confirm} title="Confirm agreement?" message={`Confirm that you reviewed the original client-signed agreement for ${quotation.document.clientName}. Your name and confirmation date will be recorded separately, the agreement will be finalized and locked, and the client will be notified. Payment verification is separate.`} confirmLabel="Confirm Agreement" onConfirm={confirmAcceptance} onCancel={() => setConfirm(false)} />
   </section>;
 }

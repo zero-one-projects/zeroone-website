@@ -1,39 +1,60 @@
 import { useEffect, useState } from 'react';
 import { getApiBaseUrl } from '../utils/apiBaseUrl';
 import SignedAgreement from './SignedAgreement';
+import { ActivityList, HistorySection, LocalActivity } from './ActivityFeed';
 
 export default function QuotationHistory({ token, quotationId, updatedAt, reference }) {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const [activity, setActivity] = useState(null);
+  const [pagination, setPagination] = useState({ quotationId, updatedAt, page: 1 });
+  const page = pagination.quotationId === quotationId && pagination.updatedAt === updatedAt ? pagination.page : 1;
+  const setPage = nextPage => setPagination({ quotationId, updatedAt, page: nextPage });
+  useEffect(() => {
+    const refresh = () => {
+      setPagination({ quotationId, updatedAt, page: 1 });
+      setRetry(value => value + 1);
+    };
+    window.addEventListener('quotation-activity-updated', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('quotation-activity-updated', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [quotationId, updatedAt]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError(''); setHistory([]);
-    fetch(`${getApiBaseUrl()}/api/admin/quotations/${quotationId}/history`, {
+    fetch(`${getApiBaseUrl()}/api/admin/quotations/${quotationId}/history${page > 1 ? '?page=' + page : ''}`, {
       headers: { Authorization: `Bearer ${token}` }, signal: controller.signal
     }).then(async (response) => {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || 'Unable to load response history.');
       if (!Array.isArray(payload.history)) throw new Error('Unable to load response history. Please refresh history.');
-      if (!controller.signal.aborted) setHistory(payload.history);
+      if (!controller.signal.aborted) {
+        setHistory(payload.history);
+        setActivity(payload.activity || null);
+      }
     }).catch((failure) => { if (!controller.signal.aborted) setError(failure.message); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [token, quotationId, updatedAt, retry]);
+  }, [token, quotationId, updatedAt, retry, page]);
 
-  return <section className="rounded-lg border border-slate-200 bg-white p-4" aria-label="Response history">
-    <div className="flex items-center justify-between gap-3">
-      <h3 className="text-lg font-bold">Response history</h3>
-      <button type="button" className="text-sm font-bold text-[#514568]" disabled={loading} onClick={() => setRetry((value) => value + 1)}>Refresh history</button>
-    </div>
-    <p className="mt-2 text-sm text-slate-600">Verified client responses are kept when you revise this quotation. Newest first.</p>
-    {loading ? <p className="mt-3 text-sm" role="status">Loading history…</p> : error ? <p className="mt-3 text-sm text-rose-700" role="alert">{error}</p> : !history.length ? <p className="mt-3 text-sm text-slate-500">No client responses yet.</p> :
-      <ol className="mt-4 grid gap-4">{history.map((entry) => <li key={`${entry.documentHash}-${entry.respondedAt}`} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-        <h4 className="font-bold text-[#514568]">{entry.action === 'accept' ? 'Quotation accepted' : 'Requote requested'}</h4>
-        <p className="mt-2 text-sm">{entry.name} · {entry.email}</p>
-        <p className="mt-1 text-xs text-slate-500">{new Date(entry.respondedAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila' })} (Manila)</p>
-        {entry.note && <p className="mt-3 whitespace-pre-wrap text-sm">{entry.note}</p>}
+  const responses = history.map(response => ({
+    ...response, id: response.documentHash + '-' + response.respondedAt,
+    changedAt: response.respondedAt, changedBy: response.name,
+    label: response.action === 'accept' ? 'Quotation accepted' : 'Requote requested',
+    details: [{ label: 'Email', value: response.email }, { label: 'Comment', value: response.note }].filter(detail => detail.value)
+  }));
+
+  return <HistorySection title="Response history" defaultOpen>
+    <button type="button" className="text-sm font-bold text-[#514568]" disabled={loading}
+      onClick={() => { setPage(1); setRetry(value => value + 1); }}>Refresh history</button>
+    {loading || error ? <ActivityList error={error} activityLabel="Client responses" />
+      : <LocalActivity key={quotationId} entries={responses} activityLabel="Client responses"
+        emptyText="No client responses yet." renderContent={entry => <>
         {entry.action === 'accept' && !entry.signature && entry.document?.clientFlow !== 'quotation_only' && <p className="mt-3 text-sm text-amber-800">Contract pending signature</p>}
         <SignedAgreement signature={entry.signature} document={entry.document} reference={reference} token={token} quotationId={quotationId} />
         {entry.document && <details className="mt-3 text-sm">
@@ -53,6 +74,7 @@ export default function QuotationHistory({ token, quotationId, updatedAt, refere
             {entry.document.notes && <p className="whitespace-pre-wrap">{entry.document.notes}</p>}
           </div>
         </details>}
-      </li>)}</ol>}
-  </section>;
+      </>} />}
+    {!loading && !error && activity && <ActivityList data={activity} onPageChange={setPage} token={token} activityLabel="Quotation activity" />}
+  </HistorySection>;
 }

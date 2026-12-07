@@ -1,4 +1,8 @@
+import { recurringFeeLabel } from '../utils/businessModels.mjs';
+import BusinessModelSummary from './BusinessModelSummary';
 import ElectronicAcceptanceTerms from './ElectronicAcceptanceTerms';
+import DevelopmentSummary from './DevelopmentSummary';
+import { isDevelopment, developmentContractText, featureCharges } from '../utils/developmentTerms';
 import { contractProvider, contractAgreementDate } from '../utils/contractIdentity';
 import PosUpgradeTerms from './PosUpgradeTerms';
 import HardwareTerms from './HardwareTerms';
@@ -6,7 +10,7 @@ import PosContractSummary from './PosContractSummary';
 import MonthlySubscriptionSummary from './MonthlySubscriptionSummary';
 import ContractRichText from './ContractRichText';
 import logo from '../assets/landing/Newlogo.png';
-import { quotationTotals } from '../utils/quotation';
+import { quotationItemDescription, quotationTotals } from '../utils/quotation';
 import { SignatureDrawing } from './SignaturePad';
 
 export const contractPrintStyles = `
@@ -103,9 +107,9 @@ export default function ContractDocument({ document, reference, signature, templ
   const showRecurring = totals.hasRecurring || (templatePreview && document.quoteType !== 'project');
   const period = templatePreview ? 'agreed billing period' : document.billingPeriod === 'yearly' ? 'year' : 'month';
   const pos = document.quoteType === 'pos';
-  const showPaymentAnnex = pos || ['subscription', 'sync_court'].includes(document.quoteType);
-  const mainTitle = pos && document.posPurpose === 'upgrade' ? 'POS SUBSCRIPTION UPGRADE ADDENDUM' : pos && document.posPurpose === 'customization' ? 'POS ONE-TIME CUSTOMIZATION AGREEMENT' : pos ? 'POS SYSTEM SUBSCRIPTION & SERVICE AGREEMENT' : document.quoteType === 'sync_court' ? 'SYNC COURT SUBSCRIPTION & SERVICE AGREEMENT' : document.quoteType === 'subscription' ? 'SUBSCRIPTION & SERVICE AGREEMENT' : 'PROJECT SERVICE AGREEMENT';
-  const paymentTitle = pos ? 'POS SUBSCRIPTION ORDER FORM & PAYMENT AGREEMENT' : showRecurring ? 'SUBSCRIPTION ORDER FORM & PAYMENT AGREEMENT' : 'PROJECT ORDER FORM & PAYMENT AGREEMENT';
+  const showPaymentAnnex = pos || ['subscription', 'sync_court', 'hybrid'].includes(document.quoteType) || isDevelopment(document);
+  const mainTitle = pos && document.posPurpose === 'upgrade' ? 'POS SUBSCRIPTION UPGRADE ADDENDUM' : pos && document.posPurpose === 'customization' ? 'POS ONE-TIME CUSTOMIZATION AGREEMENT' : pos ? 'POS SYSTEM SUBSCRIPTION & SERVICE AGREEMENT' : document.quoteType === 'sync_court' ? 'SYNC COURT SUBSCRIPTION & SERVICE AGREEMENT' : document.quoteType === 'subscription' ? 'SUBSCRIPTION & SERVICE AGREEMENT' : document.quoteType === 'hybrid' ? 'HYBRID DEVELOPMENT & MAINTENANCE AGREEMENT' : 'PROJECT SERVICE AGREEMENT';
+  const paymentTitle = document.quoteType === 'hybrid' ? 'DEVELOPMENT & MONTHLY MAINTENANCE AGREEMENT' : pos ? 'POS SUBSCRIPTION ORDER FORM & PAYMENT AGREEMENT' : showRecurring ? 'SUBSCRIPTION ORDER FORM & PAYMENT AGREEMENT' : 'PROJECT ORDER FORM & PAYMENT AGREEMENT';
   const tableValue = (text) => text || '';
   const signingParties = [
     { title: 'CLIENT ACCEPTANCE', company: document.clientName, name: signature?.signerName || details.authorizedRepresentative, position: details.clientPosition, signature }
@@ -143,35 +147,38 @@ export default function ContractDocument({ document, reference, signature, templ
         </div>
         <p>Collectively referred to as the Parties.</p>
       </section>
-      <ContractRichText text={signature?.contractText || document.contractText} format={document.contractStyle} />
+      <ContractRichText text={signature?.contractText || developmentContractText(document.contractText, { ...document, total: totals.total })} format={document.contractStyle} />
+      <BusinessModelSummary document={document} />
+      <DevelopmentSummary document={document} />
       <ElectronicAcceptanceTerms document={document} /><PosUpgradeTerms document={document} /><HardwareTerms document={document} />
       {!showPaymentAnnex && !signingReview && signatureSection}
       {showPaymentAnnex && <section className="contract-annex"><h1>{paymentTitle}</h1>
         <p>This order form records the approved scope and charges for quotation <strong>{reference || 'DRAFT'}</strong> and is read together with the service agreement above.</p>
-        <h2>1. CLIENT &amp; {showRecurring ? 'SUBSCRIPTION' : 'PROJECT'} INFORMATION</h2>
+        <h2>1. CLIENT &amp; {showRecurring ? document.quoteType === 'hybrid' ? 'MAINTENANCE' : 'SUBSCRIPTION' : 'PROJECT'} INFORMATION</h2>
         {pos ? <PosContractSummary document={document} reference={reference} templatePreview={templatePreview} /> : <table className="contract-data"><thead><tr><th>Particulars</th><th>Details</th></tr></thead><tbody>{[
           ['Agreement Date', tableValue(details.agreementDate)], ['Client / Business Name', tableValue(document.clientName)], ['Authorized Representative', tableValue(signature?.signerName || details.authorizedRepresentative)], ['Project / Package', document.title],
-          ...(showRecurring ? [['Number of Branches / Terminals', tableValue(details.branches)], ['Subscription Effective Date', tableValue(details.effectiveDate)], ['Minimum Subscription Period', tableValue(details.minimumPeriod)]] : [])
+          ...(showRecurring ? [['Number of Branches / Terminals', tableValue(details.branches)], [document.quoteType === 'hybrid' ? 'Maintenance Effective Date' : 'Subscription Effective Date', tableValue(details.effectiveDate)], [document.quoteType === 'hybrid' ? 'Minimum Maintenance Period' : 'Minimum Subscription Period', tableValue(details.minimumPeriod)]] : [])
         ].map(([label, content]) => <tr key={label}><td>{label}</td><td>{content}</td></tr>)}</tbody></table>}
         {pos && details.branches && <p><strong>Number of Branches / Terminals:</strong> {details.branches}</p>}
         <h2>2. APPROVED FEATURES &amp; SERVICES</h2>
-        <table className="contract-data contract-features"><thead><tr><th>No.</th><th>Feature / Service</th><th>Description / Scope</th></tr></thead><tbody>{templatePreview && <tr><td colSpan={3}>Approved features and services will be filled from the quotation.</td></tr>}{document.items.map((item, index) => <tr key={index}><td>{index + 1}</td><td>{item.description}</td><td>{item.scope?.length ? item.scope.map((group, groupIndex) => <p key={groupIndex}><strong>{group.title}</strong><br />{group.details}</p>) : item.description}</td></tr>)}</tbody></table>
-        <h2>3. {showRecurring ? 'SUBSCRIPTION & ' : ''}PAYMENT SUMMARY</h2>
+        <table className="contract-data contract-features"><thead><tr><th>No.</th><th>Feature / Service</th><th>Description / Scope</th></tr></thead><tbody>{templatePreview && <tr><td colSpan={3}>Approved features and services will be filled from the quotation.</td></tr>}{document.items.map((item, index) => <tr key={index}><td>{index + 1}</td><td>{quotationItemDescription(item, document)}</td><td>{item.scope?.length ? item.scope.map((group, groupIndex) => <p key={groupIndex}><strong>{group.title}</strong><br />{group.details}</p>) : quotationItemDescription(item, document)}</td></tr>)}</tbody></table>
+        <h2>3. {showRecurring ? document.quoteType === 'hybrid' ? 'MAINTENANCE & ' : 'SUBSCRIPTION & ' : ''}PAYMENT SUMMARY</h2>
         <table className="contract-data"><thead><tr><th>Description</th><th>Amount / Payment Terms</th></tr></thead><tbody>
-          {document.items.map((item, index) => <tr key={index}><td>{item.description}{item.chargeType === 'setup' ? ' — Setup / Implementation' : item.chargeType === 'addon' ? ' — Additional Feature' : item.chargeType === 'hardware' ? ' — Hardware' : item.chargeType === 'milestone' ? ' — Milestone payment' : ''}</td><td>{money(totals.amounts[index])}{!templatePreview && (item.chargeType === 'recurring' ? ` / ${period}` : ' · One-time')}</td></tr>)}
+          {document.items.map((item, index) => <tr key={index}><td>{quotationItemDescription(item, document)}{item.chargeType === 'setup' ? ' — Setup / Implementation' : item.chargeType === 'addon' ? ' — Additional Feature' : item.chargeType === 'hardware' ? ' — Hardware' : item.chargeType === 'milestone' ? ' — Milestone payment' : ''}</td><td>{money(totals.amounts[index])}{!templatePreview && (item.chargeType === 'recurring' ? ` / ${period}` : ' · One-time')}</td></tr>)}
           {Number(document.discount) > 0 && <tr><td>One-Time Discount</td><td>−{money(document.discount)}</td></tr>}
+          {featureCharges(document).map(feature => <tr key={feature.id}><td>{feature.status === 'optional' ? `${feature.title} — Agreed optional add-on` : feature.category}</td><td>{money(feature.amount)}</td></tr>)}
           {Number(document.taxRate) > 0 && <tr><td>One-Time Tax ({document.taxRate}%)</td><td>{money(totals.tax)}</td></tr>}
           <tr className="contract-strong"><td>Total One-Time Charges</td><td>{money(totals.total)}</td></tr>
-          {showRecurring && <tr className="contract-strong"><td>Total Recurring Subscription{Number(document.taxRate) > 0 ? ' (including tax)' : ''}</td><td>{templatePreview ? '' : `${money(totals.recurringTotal)} / ${period}`}</td></tr>}
+          {showRecurring && <tr className="contract-strong"><td>{recurringFeeLabel(document)}{Number(document.taxRate) > 0 ? ' (including tax)' : ''}</td><td>{templatePreview ? '' : `${money(totals.recurringTotal)} / ${period}`}</td></tr>}
           {details.initialBillingTerms && <tr><td>Initial Billing Arrangements</td><td>{details.initialBillingTerms}</td></tr>}
-          {showRecurring && <tr><td>Subscription Payment Commencement</td><td>{tableValue(details.billingCommencement)}</td></tr>}
+          {showRecurring && <tr><td>{document.quoteType === 'hybrid' ? 'Maintenance Payment Commencement' : 'Subscription Payment Commencement'}</td><td>{tableValue(details.billingCommencement)}</td></tr>}
         </tbody></table>
         {!templatePreview && <MonthlySubscriptionSummary document={document} className="contract-subscription-notice" />}
         <h2>4. PAYMENT TERMS</h2>
         <table className="contract-data"><thead><tr><th>Payment Particulars</th><th>Agreed Terms</th></tr></thead><tbody>
           {showRecurring && <tr><td>Billing Frequency</td><td>{templatePreview ? tableValue('') : document.billingPeriod === 'yearly' ? 'Yearly' : 'Monthly'}</td></tr>}
           <tr><td>Payment Due Date / Terms</td><td>{tableValue(details.paymentTerms || document.notes)}</td></tr><tr><td>Payment Grace Period</td><td>{tableValue(details.gracePeriod)}</td></tr>
-          {showRecurring && <><tr><td>Minimum Subscription Commitment</td><td>{tableValue(details.minimumPeriod)}</td></tr><tr><td>Early Termination Fee / Formula</td><td>{tableValue(details.terminationTerms)}</td></tr></>}
+          {showRecurring && <><tr><td>{document.quoteType === 'hybrid' ? 'Minimum Maintenance Commitment' : 'Minimum Subscription Commitment'}</td><td>{tableValue(details.minimumPeriod)}</td></tr><tr><td>Early Termination Fee / Formula</td><td>{tableValue(details.terminationTerms)}</td></tr></>}
         </tbody></table>
         {document.timeline && <p><strong>Implementation timeline:</strong> {document.timeline}</p>}
         {!signingReview && signatureSection}

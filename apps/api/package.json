@@ -2,6 +2,9 @@
   "name": "zeroone-api",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22.14.0"
+  },
   "main": "src/server.js",
   "scripts": {
     "dev": "nodemon src/server.js",
@@ -10,13 +13,18 @@
     "db:migrate": "node src/scripts/migrate.js",
     "db:seed:admin": "node src/scripts/seed-admin.js",
     "db:seed:superadmin": "node src/scripts/seed-superadmin.js",
-    "db:seed:chat": "node src/scripts/seed-chat-knowledge.js"
+    "db:seed:chat": "node src/scripts/seed-chat-knowledge.js",
+    "db:migrate:finance": "node src/scripts/finance-migrate.js",
+    "test:finance": "node src/finance/finance.integration.test.js",
+    "db:migrate:client-billing": "node src/scripts/migrate-client-billing.js",
+    "db:migrate:master-data": "node src/scripts/migrate-master-data.js"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.3",

@@ -13,6 +13,21 @@ beforeAll(() => {
 });
 afterEach(() => { jest.restoreAllMocks(); window.sessionStorage.clear(); global.fetch = originalFetch; window.history.replaceState({}, '', '/'); });
 
+test.each([0, 1, 2])('revision allowance of %i keeps acceptance available and blocks exhausted revisions', remaining => {
+  render(<QuotationResponsePanel quotation={{ ...quotation, revisionRequestsRemaining: remaining }} token="link-token" onResponse={jest.fn()} />);
+  expect(screen.getByRole('button', { name: 'Accept Quotation' })).toBeEnabled();
+  const revise = screen.getByRole('button', { name: 'Request a Revision' });
+  if (remaining === 0) {
+    expect(revise).toBeDisabled();
+    expect(screen.getByText(/Both revision requests have been used/)).toBeInTheDocument();
+    fireEvent.click(revise);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  } else {
+    expect(revise).toBeEnabled();
+    expect(screen.getByText(new RegExp(`${remaining} revision requests? remaining`))).toBeInTheDocument();
+  }
+});
+
 test('acceptance offers signing now or later, with signature saved separately', async () => {
   const pending = { ...quotation, clientResponse: { action: 'accept', current: true, signaturePending: true } };
   const signed = { ...quotation, clientResponse: { action: 'accept', current: true, signedAt: '2026-10-26T01:00:00Z' } };

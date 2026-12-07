@@ -6,13 +6,14 @@
     "apps/*"
   ],
   "scripts": {
+    "workspace:practice": "node apps/api/src/scripts/workspace.js practice",
+    "workspace:live": "node apps/api/src/scripts/workspace.js live",
     "generate:social-preview": "node scripts/generate-social-preview.js",
     "start": "npm run dev:web",
     "dev:web": "npm run start -w apps/web",
     "build:web": "npm run build -w apps/web",
     "test:web": "npm test -w apps/web -- --watchAll=false",
     "dev:api": "npm run dev -w apps/api",
-
     "start:api": "npm run start -w apps/api",
     "build": "npm run build:web",
     "test": "npm run test:web"

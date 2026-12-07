@@ -1,0 +1,86 @@
+const assert = require('node:assert/strict');
+module.exports = async ({ D, actors, api, today }) => {
+ const { Client } = require('../models'), P = require('./workflow-projects'), editor = require('./workflow-create-project');
+ const client = await Client.create({ id: require('crypto').randomBytes(32).toString('hex'), type: 'client', clientName: 'Project editing fixture', clientEmail: 'project-edit@finance.test', clientAddress: '', isActive: true }, { logging: false });
+ const input = { clientId: client.id, title: 'Original editable project', type: 'project', currency: 'PHP', developmentFee: '10000.00', rushFee: '1000.00', monthlyFee: '0.00', mobileApp: 'none', additionalFeatures: 'none', goLiveOn: '', requestKey: D.id() };
+ const pdf = await require('pdf-lib').PDFDocument.create(); pdf.addPage().drawText('Original project agreement');
+ const bytes = Buffer.from(await pdf.save());
+ const file = { originalname: 'original.pdf', mimetype: 'application/pdf', buffer: bytes };
+ const created = await editor.create(actors.alriza, input, file);
+ const before = await P.project(created.id), countBefore = (await P.projects()).length;
+ const changes = { ...input, title: 'Updated editable project', developmentFee: '20000.00', rushFee: '2000.00', mobileApp: 'included', additionalFeatures: 'online_payment_integration', goLiveOn: '2026-12-01', notes: 'Updated remarks', expectedHash: before.document_hash, requestKey: D.id() };
+ const response = await api(actors.alriza, `/api/admin/finance/workspace/projects/${created.id}`, changes, 'PATCH');
+ assert.equal(response.status, 200, await response.clone().text());
+ let saved = await P.project(created.id);
+ assert.equal(saved.title, changes.title);
+ assert.equal(saved.total, '22000.00');
+ assert.equal(saved.mobileApp, 'included');
+ assert.equal(saved.goLiveOn, '2026-12-01');
+ assert.equal(saved.notes, 'Updated remarks');
+ assert.equal(saved.contractFile.id, before.contractFile.id);
+ assert.equal((await P.projects()).length, countBefore);
+ assert.equal((await editor.update(actors.alriza, created.id, changes)).id, created.id);
+ await assert.rejects(editor.update(actors.alriza, created.id, { ...changes, requestKey: D.id() }), /changed/);
+ assert.equal((await api(actors.paul, `/api/admin/finance/workspace/projects/${created.id}`, changes, 'PATCH')).status, 403);
+ const replacement = { ...file, originalname: 'replacement.pdf' };
+ const multipart = new FormData();
+ multipart.append('payload', JSON.stringify({ ...changes, expectedHash: saved.document_hash, requestKey: D.id() }));
+ multipart.append('contract', new Blob([bytes], { type: 'application/pdf' }), replacement.originalname);
+ const replaced = await fetch(new URL(response.url).origin + `/api/admin/finance/workspace/projects/${created.id}`, { method: 'PATCH', headers: { Authorization: 'Bearer ' + require('jsonwebtoken').sign({ sub: actors.alriza.id, role: 0 }, process.env.JWT_SECRET) }, body: multipart });
+ assert.equal(replaced.status, 200, await replaced.clone().text());
+ saved = await P.project(created.id);
+ assert.notEqual(saved.contractFile.id, before.contractFile.id);
+ const documents = await require('../utils/client-documents').list(client.id);
+ assert.equal(documents.find(d => d.id === before.contractFile.id).projectTitle, saved.title);
+ assert.equal(documents.find(d => d.id === saved.contractFile.id).projectTitle, saved.title);
+ assert.equal(documents.find(d => d.id === saved.contractFile.id).purpose, 'project_contract');
+ const record = await (await api(actors.alriza, `/api/admin/clients/${client.id}?type=all`)).json();
+ assert.equal(record.documents.find(d => d.id === saved.contractFile.id).projectTitle, saved.title);
+ const path = `/api/admin/finance/workspace/projects/${created.id}`;
+ assert.equal((await api(actors.paul, path + '/history')).status, 403);
+ assert.equal((await api(actors.paul, path + '/notes', { note: 'Unauthorized note' })).status, 403);
+ assert.equal((await api(actors.alriza, path + '/notes', { note: 'Reviewed project scope.' })).status, 201);
+ const history = await (await api(actors.alriza, path + '/history')).json();
+ assert.equal(history.pageSize, 5);
+ assert.deepEqual(history.entries.map(entry => entry.type), ['work_note', 'field_changes', 'field_changes', 'record_action']);
+ assert.equal(history.entries[3].label, 'In-person project added');
+ assert.equal(history.entries[0].note, 'Reviewed project scope.');
+ assert.equal(history.entries[0].changedBy, actors.alriza.name);
+ assert.deepEqual(history.entries[1].changes.find(change => change.field === 'contractFile'), {
+  field: 'contractFile', label: 'Contract PDF', before: 'original.pdf', after: 'replacement.pdf'
+ });
+ assert.deepEqual(history.entries[2].changes.find(change => change.field === 'title'), {
+  field: 'title', label: 'Project name', before: input.title, after: changes.title
+ });
+ assert.equal((await api(actors.alriza, path.replace(created.id, D.id()) + '/history')).status, 404);
+ const contextPath = `/api/admin/finance/workspace/projects/${created.id}/billing-context?stage=milestone%3Aupfront`;
+ const billingContext = await api(actors.alriza, contextPath);
+ assert.equal(billingContext.status, 200);
+ const billingContextData = await billingContext.json();
+ assert.equal(billingContextData.project.id, created.id);
+ assert.equal(billingContextData.project.clientName, client.clientName);
+ assert.equal(billingContextData.purpose.stageKey, 'milestone:upfront');
+ assert.equal(billingContextData.statement, null);
+ assert.equal((await api(actors.paul, contextPath)).status, 403);
+ assert.equal((await api(actors.alriza, contextPath.replace('milestone%3Aupfront', 'invalid'))).status, 400);
+ const bill = await require('./workflow-payments').bill(actors.alriza, created.id, { stageKey: 'milestone:upfront', issuedOn: today, dueOn: today });
+ const existingContext = await (await api(actors.alriza, contextPath)).json();
+ assert.equal(existingContext.statement.id, bill.id);
+ const billBefore = JSON.parse(JSON.stringify(bill.document));
+ for (const patch of [{ developmentFee: '30000.00' }, { currency: 'USD' }, { goLiveOn: '2027-01-01' }, { upfrontPercentage: 20, developmentPercentage: 60 }]) {
+  await assert.rejects(editor.update(actors.alriza, created.id, { ...changes, ...patch, expectedHash: saved.document_hash, requestKey: D.id() }), /Bills or payments/);
+ }
+ await editor.update(actors.alriza, created.id, { ...changes, notes: 'Notes after billing', expectedHash: saved.document_hash, requestKey: D.id() });
+ assert.equal((await P.project(created.id)).notes, 'Notes after billing');
+ assert.deepEqual((await bill.reload({ logging: false })).document, billBefore);
+ const readyInput = { ...input, type: 'solutions', systemId: 'pos', monthlyFee: '1500.00', requestKey: D.id() };
+ const ready = await editor.create(actors.alriza, readyInput, file);
+ const readyBefore = await P.project(ready.id);
+ await editor.update(actors.alriza, ready.id, { ...readyInput, systemId: 'sync_court', monthlyFee: '3000.00', expectedHash: readyBefore.document_hash, requestKey: D.id() });
+ const readyAfter = await P.project(ready.id);
+ assert.equal(readyAfter.systemId, 'sync_court');
+ assert.equal(readyAfter.title, 'Sync Court - Booking System');
+ assert.equal(readyAfter.monthlyFee, '3000');
+ const online = (await P.projects()).find(p => p.quotation_id);
+ if (online) await assert.rejects(editor.update(actors.alriza, online.id, { ...changes, expectedHash: online.document_hash, requestKey: D.id() }), /quotation workflow/);
+};

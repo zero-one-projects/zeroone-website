@@ -75,6 +75,7 @@ async function confirmDeletion(id, adminId, challengeId, code, adminEmail) {
       quotations: rows.map((row) => ({ reference: serializeQuotation(row).reference, title: row.document.title, clientCompany: row.document.clientName }))
     } }, { transaction, logging: false });
     await Quotation.update({ shareToken: null }, { where: { id: ids }, transaction, logging: false });
+    for (const row of rows) await require('./record-activity').recordQuotation(row, adminId, 'quotation.deleted', transaction);
     await Quotation.destroy({ where: { id: ids }, transaction, logging: false });
     await QuotationVerification.update({ consumedAt: new Date() }, { where: { quotationId: ids, consumedAt: null }, transaction, logging: false });
     return { status: 200, message: `${ids.length === 1 ? 'Quotation deleted. Its client link is' : `${ids.length} quotations deleted. Their client links are`} no longer available.` };

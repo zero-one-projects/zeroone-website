@@ -28,6 +28,10 @@ async function migrate() {
   const clientColumns = await queryInterface.describeTable('clients');
   await ensureColumn(queryInterface, 'clients', clientColumns, 'is_active', { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true });
 
+  await ensureColumn(queryInterface, 'clients', clientColumns, 'subscription_solution', { type: DataTypes.STRING(20), allowNull: true });
+
+  await ensureColumn(queryInterface, 'clients', clientColumns, 'contract_started_on', { type: DataTypes.DATEONLY, allowNull: true });
+
   if (!normalizedTables.includes('users')) {
     await queryInterface.createTable('users', {
       id: {
@@ -287,11 +291,19 @@ async function migrate() {
   if (!contractColumns.format) await queryInterface.addColumn('contract_templates', 'format', { type: DataTypes.JSON, allowNull: true });
   if (contractColumns.terms.type.toUpperCase() !== 'MEDIUMTEXT') await queryInterface.changeColumn('contract_templates', 'terms', { type: DataTypes.TEXT('medium'), allowNull: false });
   await require('../models/BillingDeletionVerification').sync({ logging: false });
+  // Existing installations need the indexed column before Sequelize synchronizes indexes.
+  if ((await queryInterface.showAllTables()).includes('billing_statements')) await ensureColumn(queryInterface, 'billing_statements', await queryInterface.describeTable('billing_statements'), 'billing_key', { type: DataTypes.STRING(64), allowNull: true });
   await require('../models/BillingStatement').sync({ logging: false });
   const billingColumns = await queryInterface.describeTable('billing_statements');
+  await require('../utils/billing-payment-schema').migrate();
+  if ((await queryInterface.showAllTables()).includes('finance_invoice_payments')) await require('../utils/billing-finance-schema').migrate();
   await ensureColumn(queryInterface, 'billing_statements', billingColumns, 'share_token', { type: DataTypes.STRING(64), allowNull: true, unique: true });
   await ensureColumn(queryInterface, 'billing_statements', billingColumns, 'email_sent_at', { type: DataTypes.DATE(3), allowNull: true });
   await ensureColumn(queryInterface, 'billing_statements', billingColumns, 'email_sent_to', { type: DataTypes.STRING(180), allowNull: true });
+  await require('../utils/client-directory-schema').migrate();
+  await require('../utils/client-billing-schema').migrate();
+  await require('../master-data/schema').migrate();
+  if ((await queryInterface.showAllTables()).includes('finance_accounts')) await require('../finance/operations-schema').migrate();
   if (!billingColumns.quotation_id.allowNull) await queryInterface.changeColumn('billing_statements', 'quotation_id', { type: DataTypes.INTEGER.UNSIGNED, allowNull: true });
 
 }
