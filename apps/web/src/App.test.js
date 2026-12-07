@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import App from './App';
 
 beforeEach(() => {
@@ -241,9 +241,10 @@ test('Clients submenu opens Add Client and returns to Client Records after cance
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ clients: [], total: 0 }) }));
   try {
     render(<App />);
-    expect(await screen.findByRole('dialog', { name: 'Add Client' })).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Add Client' });
     expect(screen.getByRole('link', { name: 'Add Client' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByLabelText('Payment type')).toHaveValue('subscription');
+    expect(within(dialog).getByLabelText('Client / company name')).toBeRequired();
+    expect(within(dialog).getByLabelText('Client status')).toHaveValue('active');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(window.location.pathname).toBe('/admin/clients');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

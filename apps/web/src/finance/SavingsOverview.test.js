@@ -52,6 +52,11 @@ test('recorded payment refresh updates savings without submitting a manual balan
     data.accounts = data.accounts.map(a => a.id === 'dollar' ? { ...a, ledger_balance: '125.50' } : a);
     act(() => window.dispatchEvent(new Event('billing-payment-updated')));
     await waitFor(() => expect(within(overview).getByText('$125.50')).toBeInTheDocument());
-    expect(global.fetch.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+    const requests = global.fetch.mock.calls.filter(([, options]) => options.method !== 'GET');
+    expect(requests).toHaveLength(2);
+    for (const [url, options] of requests) {
+      expect(url).toMatch(/\/bank-collections\/sync$/);
+      expect(options).toMatchObject({ method: 'POST', body: '{}' });
+    }
   } finally { global.fetch = originalFetch; }
 });

@@ -4,6 +4,7 @@ import { getApiBaseUrl } from '../utils/apiBaseUrl';
 export default function QuotationPaymentProofs({ token, quotationId, updatedAt, document: quotationDocument, onPaymentRecorded }) {
   const [proofs, setProofs] = useState([]);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const [downloading, setDownloading] = useState('');
@@ -31,13 +32,14 @@ export default function QuotationPaymentProofs({ token, quotationId, updatedAt, 
     } catch (failure) { setError(failure.message); } finally { setDownloading(''); }
   }
   async function recordReview(event) {
-    event.preventDefault(); setReviewing(true); setError('');
+    event.preventDefault(); setReviewing(true); setError(''); setNotice('');
     try {
       const result = await fetch(`${base}/${review.id}/verify`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(review) });
       const payload = await result.json(); if (!result.ok) throw new Error(payload.message || 'Unable to record payment review.');
       if (review.status === 'verified') onPaymentRecorded?.();
       window.dispatchEvent(new Event('quotation-activity-updated'));
       if (payload.proof?.status === 'verified') window.dispatchEvent(new Event('billing-payment-updated'));
+      setNotice(payload.message || 'Receipt review recorded.');
       setReview(null); setRevision(value => value + 1);
     } catch (failure) { setError(failure.message); } finally { setReviewing(false); }
   }
@@ -50,6 +52,7 @@ export default function QuotationPaymentProofs({ token, quotationId, updatedAt, 
         {milestones.map(milestone => <option key={milestone.id} value={milestone.id}>{milestone.name}</option>)}
       </select>
     </label>}{review.status === 'verified' && <label className="grid gap-2 text-sm">Confirmed amount received<input className="rounded border p-2" type="number" min="0.01" max="99999999.99" step="0.01" value={review.confirmedAmount} onChange={event => setReview({ ...review, confirmedAmount: event.target.value })} /></label>}<label className="grid gap-2 text-sm">Review note<textarea className="rounded border p-2" maxLength={1000} value={review.note} onChange={event => setReview({ ...review, note: event.target.value })} /></label><div className="flex gap-3"><button type="button" onClick={recordReview} disabled={reviewing} className="admin-brand-surface rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-40">{reviewing ? 'Recording…' : 'Confirm Receipt Review'}</button><button type="button" disabled={reviewing} onClick={() => setReview(null)}>Cancel</button></div></div>}
+    {notice && <p role="status" className="mt-3 text-sm text-emerald-800">{notice}</p>}
     {error && <p className="mt-3 text-sm text-rose-800" role="alert">{error}</p>}
   </section>;
 }
