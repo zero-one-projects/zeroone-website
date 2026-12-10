@@ -15,20 +15,28 @@ async function requireAuth(req, res, next) {
     });
   }
 
+  const secret = process.env.JWT_SECRET;
+  if (!secret) return next(new Error('Authentication is temporarily unavailable.'));
+
+  let claims;
   try {
-    const claims = jwt.verify(token, process.env.JWT_SECRET);
+    claims = jwt.verify(token, secret);
+  } catch {
+    return res.status(401).json({ message: 'Invalid or expired token.' });
+  }
+
+  try {
     const account = await require('../models').User.findByPk(claims.sub, { attributes: ['id','name','email','role','isActive'], logging: false });
     if (!account?.isActive) return res.status(401).json({ message: 'This account is inactive or unavailable.' });
     const owner = await require('../finance/policy').ownerFor(account.id);
     req.user = { ...claims, sub: account.id, role: account.role, email: account.email, ownerKey: owner?.owner_key || null };
     req.account = account;
     req.permissions = require('../finance/policy').permissions(req.user.ownerKey);
-    return next();
   } catch (error) {
-    return res.status(401).json({
-      message: 'Invalid or expired token.'
-    });
+    console.error('Admin account lookup failed.', { name: error.name, code: error.original?.code });
+    return next(new Error('Unable to verify your account. Please try again.'));
   }
+  return next();
 }
 
 function requireRole(allowedRoles) {

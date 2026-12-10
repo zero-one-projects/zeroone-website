@@ -31,7 +31,7 @@ export default function QuotationListPanel({ token, embedded = false, onDeleted,
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [revision, setRevision] = useState(0);
   const [copiedMessage, setCopiedMessage] = useState('');
   const [linkQuotation, setLinkQuotation] = useState(null);
@@ -61,9 +61,9 @@ export default function QuotationListPanel({ token, embedded = false, onDeleted,
   }
 
   async function previewQuotation(row, autoPrint = false) {
-    setError(''); setPreviewing(row.id);
+    setError(null); setPreviewing(row.id);
     try { await openQuotationPreview(row, { autoPrint }); }
-    catch (failure) { setCopiedMessage(''); setError(failure.message); }
+    catch (failure) { setCopiedMessage(''); setError({ message: failure.message }); }
     finally { setPreviewing(null); }
   }
 
@@ -78,7 +78,7 @@ export default function QuotationListPanel({ token, embedded = false, onDeleted,
     setTotal(0);
     setSelectedIds([]);
     setCopiedMessage('');
-    setError('');
+    setError(null);
     setLoading(!history);
   }
 
@@ -87,16 +87,21 @@ export default function QuotationListPanel({ token, embedded = false, onDeleted,
     const controller = new AbortController();
     setLoading(true);
     setSelectedIds([]);
-    setError('');
+    setError(null);
     const params = new URLSearchParams({ page: String(page), search, ...(showHistory
       ? { scope: 'expired_history', quoteType }
       : { scope: 'pending', status }) });
     fetch(`${getApiBaseUrl()}/api/admin/quotations?${params}`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
       .then(async (response) => {
         const payload = await response.json();
-        if (!response.ok) throw new Error(payload.message || 'Unable to load quotations.');
+        if (!response.ok) {
+          if (!controller.signal.aborted) {
+            setError({ message: payload.message || 'Unable to load quotations.', signIn: response.status === 401 });
+          }
+          return;
+        }
         if (!controller.signal.aborted) { setRows(payload.quotations); setTotal(payload.total); }
-      }).catch((failure) => { if (!controller.signal.aborted) setError(failure.message); })
+      }).catch((failure) => { if (!controller.signal.aborted) setError({ message: failure.message }); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [token, search, status, page, revision, showHistory, quoteType]);
@@ -126,7 +131,7 @@ export default function QuotationListPanel({ token, embedded = false, onDeleted,
             setPage(1);
             setRows([]);
             setTotal(0);
-            setError('');
+            setError(null);
             setLoading(Boolean(type));
           }}>
             <option value="">Choose a quotation type</option>
@@ -135,7 +140,9 @@ export default function QuotationListPanel({ token, embedded = false, onDeleted,
         </label> : <label className="quotation-list-status-filter"><span className="sr-only">Quotation status</span><select value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}>{Object.entries(quotationStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>}
       </form>
       <section className="quotation-list-table-card" aria-label={showHistory ? 'Expired quotations' : 'All quotations'}>
-        {showHistory && !quoteType ? <p className="p-6 text-sm text-slate-500">Choose a quotation type to view expired quotations.</p> : loading ? <p className="p-6 text-sm text-slate-500" role="status">Loading quotations...</p> : error ? <div className="p-6 text-sm text-rose-700" role="alert">{error}<button className="ml-3 underline" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button></div> : <>
+        {showHistory && !quoteType ? <p className="p-6 text-sm text-slate-500">Choose a quotation type to view expired quotations.</p> : loading ? <p className="p-6 text-sm text-slate-500" role="status">Loading quotations...</p> : error ? <div className="p-6 text-sm text-rose-700" role="alert">{error.message}{error.signIn
+          ? <a className="ml-3 underline" href="/admin/login?returnTo=%2Fadmin%2Fquotation-list">Sign in again</a>
+          : <button className="ml-3 underline" type="button" onClick={() => setRevision((value) => value + 1)}>Retry</button>}</div> : <>
           {!showHistory && <div className="quotation-list-selection" hidden={!selectedRows.length}>
             <span className="text-sm text-slate-600">{selectedRows.length ? `${selectedRows.length} selected` : 'Select quotations to delete together'}</span>
             {selectedRows.length > 0 && <>

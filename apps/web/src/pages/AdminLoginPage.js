@@ -51,7 +51,7 @@ function AdminLoginPage() {
       window.localStorage.setItem('zerooneAdminToken', payload.token);
       window.localStorage.setItem('zerooneAdminUser', JSON.stringify(payload.user));
       const returnTo = new URLSearchParams(window.location.search).get('returnTo');
-      const destination = returnTo === '/admin/contracts' ? returnTo : '/admin/dashboard';
+      const destination = ['/admin/contracts', '/admin/quotation-list'].includes(returnTo) ? returnTo : '/admin/dashboard';
       window.history.pushState({}, '', destination);
       window.dispatchEvent(new PopStateEvent('popstate'));
       setSubmitState({

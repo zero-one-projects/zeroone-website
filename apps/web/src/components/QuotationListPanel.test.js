@@ -21,6 +21,22 @@ test('list shows saved quotation details and opens the selected document', async
   expect(screen.getByRole('link', { name: 'Open ZO-2026-00045' })).toHaveAttribute('href', '/admin/quotations?id=45');
 });
 
+test.each([
+  [401, 'Invalid or expired token.'],
+  [500, 'Unable to verify your account. Please try again.']
+])('quotation list offers the appropriate recovery for HTTP %i', async (status, message) => {
+  global.fetch = jest.fn(async () => ({ ok: false, status, json: async () => ({ message }) }));
+  render(<QuotationListPanel token="test-session" />);
+  const error = await screen.findByRole('alert');
+  expect(error).toHaveTextContent(message);
+  if (status === 401) {
+    expect(within(error).getByRole('link', { name: 'Sign in again' })).toHaveAttribute('href', '/admin/login?returnTo=%2Fadmin%2Fquotation-list');
+    expect(within(error).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  } else {
+    expect(within(error).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  }
+});
+
 test('signed POS rows distinguish pending admin confirmation, finalized agreement, and verified payment', async () => {
   const pending = { ...sample, document: { ...sample.document, quoteType: 'pos', acceptancePolicy: { version: 2 } }, clientResponse: { action: 'accept', current: true, signedAt: '2026-11-05T01:00:00Z' }, contractState: { status: 'pending_admin_confirmation', clientSignedAt: '2026-11-05T01:00:00Z' }, paymentStatus: 'unpaid' };
   const finalized = { ...pending, id: 46, reference: 'ZO-2026-00046', contractState: { ...pending.contractState, status: 'finalized' }, paymentStatus: 'paid' };
