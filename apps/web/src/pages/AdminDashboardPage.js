@@ -20,6 +20,7 @@ import Seo from '../components/Seo';
 import Toast from '../components/Toast';
 import { companyProfile } from '../content/companyProfile';
 import { getApiBaseUrl } from '../utils/apiBaseUrl';
+import { clearAdminSession } from '../utils/adminSession';
 import '../admin-theme.css';
 import '../sidebar-navigation.css';
 import '../admin-workspace.css';
@@ -1198,8 +1199,7 @@ function AdminDashboardPage({ page = 'dashboard', workspaceSection = 'dashboard'
   }
 
   function handleLogout() {
-    window.localStorage.removeItem('zerooneAdminToken');
-    window.localStorage.removeItem('zerooneAdminUser');
+    clearAdminSession();
     window.history.replaceState({}, '', '/admin/login');
     window.dispatchEvent(new PopStateEvent('popstate'));
   }

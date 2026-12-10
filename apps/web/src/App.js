@@ -10,6 +10,7 @@ import AdminDashboardPage from './pages/AdminDashboardPage';
 import SharedQuotationPage from './pages/SharedQuotationPage';
 import VerificationCodePage from './pages/VerificationCodePage';
 import { getApiBaseUrl } from './utils/apiBaseUrl';
+import { getActiveAdminToken, watchAdminSession } from './utils/adminSession';
 import { projectBillingReturn } from './utils/projectBillingNavigation';
 
 const apiBaseUrl = getApiBaseUrl();
@@ -21,7 +22,7 @@ let lastTrackedVisit = {
 
 function getRouteFromLocation() {
   const { hash, pathname } = window.location;
-  const hasAdminToken = Boolean(window.localStorage.getItem('zerooneAdminToken'));
+  const hasAdminToken = Boolean(getActiveAdminToken());
 
   if (/^\/admin\/master-data(?:\/(users|systems|custom-systems))?\/?$/.test(pathname)) {
     if (!hasAdminToken) { window.history.replaceState({}, '', '/admin/login'); return {page:'admin-login',anchor:''}; }
@@ -177,6 +178,7 @@ function getRouteFromLocation() {
 
 function App() {
   const [route, setRoute] = useState(() => getRouteFromLocation());
+  const isAdminWorkspace = route.page.startsWith('admin-') && route.page !== 'admin-login';
 
   useEffect(() => {
     const onRouteChange = () => {
@@ -191,6 +193,15 @@ function App() {
       window.removeEventListener('popstate', onRouteChange);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isAdminWorkspace) return undefined;
+
+    return watchAdminSession(() => {
+      window.history.replaceState({}, '', '/admin/login');
+      setRoute(getRouteFromLocation());
+    }, () => window.location.reload());
+  }, [isAdminWorkspace]);
 
   useEffect(() => {
     if (route.page === 'admin-finance' && route.section === 'projects' && projectBillingReturn()) return;

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import App from './App';
+import { clearAdminSession, saveAdminSession } from './utils/adminSession';
 
 beforeEach(() => {
   window.history.pushState({}, '', '/');
@@ -85,6 +86,22 @@ test('renders hidden admin login page from the admin route', () => {
 
   expect(heading).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /open chat/i })).not.toBeInTheDocument();
+});
+
+test('opening a protected admin route with an idle session redirects to login', () => {
+  jest.useFakeTimers();
+  try {
+    saveAdminSession('expired-test-session', { name: 'Admin' });
+    jest.setSystemTime(Date.now() + 3 * 60 * 60 * 1000);
+    window.history.replaceState({}, '', '/admin/master-data/users');
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: /admin login/i })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/admin/login');
+  } finally {
+    clearAdminSession();
+    jest.useRealTimers();
+  }
 });
 
 test('featured project stack shows every project with its image and live destination', () => {

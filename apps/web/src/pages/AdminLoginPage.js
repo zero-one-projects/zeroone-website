@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Seo from '../components/Seo';
 import loginLogo from '../assets/company/zeroone-dark-logo.png';
 import { getApiBaseUrl } from '../utils/apiBaseUrl';
+import { saveAdminSession } from '../utils/adminSession';
 import '../admin-theme.css';
 
 const apiBaseUrl = getApiBaseUrl();
@@ -48,8 +49,7 @@ function AdminLoginPage() {
         throw new Error(payload?.message || 'Unable to sign in.');
       }
 
-      window.localStorage.setItem('zerooneAdminToken', payload.token);
-      window.localStorage.setItem('zerooneAdminUser', JSON.stringify(payload.user));
+      saveAdminSession(payload.token, payload.user);
       const returnTo = new URLSearchParams(window.location.search).get('returnTo');
       const destination = ['/admin/contracts', '/admin/quotation-list'].includes(returnTo) ? returnTo : '/admin/dashboard';
       window.history.pushState({}, '', destination);
