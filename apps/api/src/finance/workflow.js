@@ -1,6 +1,6 @@
 const D = require('./db'), P = require('./workflow-projects'), X = require('./workflow-expenses');
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
-const category = row => row.upgrade ? 'project_upgrade' : row.monthly ? `monthly_${row.model}` : ['project', 'hybrid'].includes(row.model) ? `development_${row.model}` : `setup_${row.model}`;
+const category = row => row.billingType || (row.upgrade ? 'project_upgrade' : row.monthly ? `monthly_${row.model}` : ['project', 'hybrid'].includes(row.model) ? `development_${row.model}` : `setup_${row.model}`);
 const labels = { development_project: 'Custom Development', development_hybrid: 'Hybrid development', setup_solutions: 'Subscription-Based setup fees', setup_subscription: 'Custom Subscription setup fees', monthly_solutions: 'Monthly ready-made subscriptions', monthly_subscription: 'Monthly custom subscriptions', monthly_hybrid: 'Monthly hybrid maintenance' };
 function filters(input = {}) {
   const year = Number(input.year || today().slice(0, 4));
@@ -90,7 +90,8 @@ async function data(actor, input = {}) {
   const within = (row, date) => row.currency === f.currency && date >= f.from && date <= f.to && (!f.projectId || (row.projectId || row.project_id) === f.projectId);
   const selected = receipts.filter(r => within(r, r.date));
   const incomeLabels = selected.some(r => r.upgrade) ? { ...labels, project_upgrade: 'Project upgrades' } : labels;
-  const groups = Object.entries(incomeLabels).map(([key, label]) => { const entries = selected.filter(r => category(r) === key); return { key, label, amount: D.money(total(entries)), fee: D.money(total(entries, 'fee')), net: D.money(total(entries, 'net')) }; });
+  const billingLabels = Object.fromEntries(selected.filter(r => r.billingType).map(r => [r.billingType, r.billingTypeLabel]));
+  const groups = Object.entries({ ...incomeLabels, ...billingLabels }).map(([key, label]) => { const entries = selected.filter(r => category(r) === key); return { key, label, amount: D.money(total(entries)), fee: D.money(total(entries, 'fee')), net: D.money(total(entries, 'net')) }; });
   const allocations = (await D.rows('SELECT d.*,s.stage_key,s.sources,s.processing_fee FROM finance_distributions d LEFT JOIN finance_distribution_stages s ON s.distribution_id=d.id ORDER BY d.created_at DESC')).map(r => ({ ...r, snapshot: D.json(r.snapshot), sources: D.json(r.sources) }));
   const { activeStageAllocations, sourceKeys } = require('./payout-claims');
   const distributions = activeStageAllocations(allocations.filter(allocation => allocation.stage_key != null));

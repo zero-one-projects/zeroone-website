@@ -7,6 +7,7 @@ const { serializeBill } = require('./billing');
 const { billingStatus } = require('./billing-status');
 function requireDeletableBills(rows) {
   if (rows.some(row => !billingStatus(row).canShare)) throw fail(409, 'Billing statements cannot be deleted after the due date or once marked as paid. Preview and download remain available.');
+  if (rows.some(row => row.document.billingKind === 'manual_project')) throw fail(409, 'Manual bills linked to Projects are retained in billing history.');
 }
 const deletionMailbox = 'billing@zerooneitinc.com';
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });

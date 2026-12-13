@@ -272,13 +272,15 @@ module.exports = async function ({
   await B.linkLegacy(hybrid);
   await quotedLegacy.reload();
   assert.equal(quotedLegacy.clientId, hybrid.id);
+  const [year, month] = dates.period.split('-').map(Number);
+  const nextPeriod = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
   const concurrent = await Promise.allSettled([B.create({
     ...dates,
-    period: '2026-12',
+    period: nextPeriod,
     clientId: hybrid.id
   }), B.create({
     ...dates,
-    period: '2026-12',
+    period: nextPeriod,
     clientId: hybrid.id
   })]);
   assert.equal(concurrent.filter(r => r.status === 'fulfilled').length, 1);

@@ -167,6 +167,44 @@ test('Create Billing requires selecting a registered company and loads its saved
  expect(sent).not.toHaveProperty('clientName');
 });
 
+test('creates a manual bill and opens its project for a contact-only client', async () => {
+  const types = [
+    { id: 'custom_upgrade', label: 'Custom - Upgrade Existing Application' },
+    { id: 'subscription_features', label: 'Subscription - Additional Features' }
+  ];
+  const contact = { id: client.id, clientName: client.clientName, clientEmail: client.clientEmail };
+  const projectId = '12345678-1234-4234-8234-123456789012';
+  const crypto = Object.getOwnPropertyDescriptor(window, 'crypto');
+  Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: () => projectId } });
+  let submitted;
+  global.fetch = jest.fn(async (url, options) => {
+    if (url.endsWith('/manual/options')) return respond({ clients: [contact], types });
+    if (url.endsWith('/manual')) {
+      submitted = JSON.parse(options.body);
+      return respond({ statement: { id: 44, reference: 'BILL-44', period: '2026-12', document: {
+        billingType: submitted.billingType, financeProjectId: projectId, amountDue: 1000, currency: 'PHP'
+      } }, projectId, message: 'Manual bill and project saved.' });
+    }
+    return respond({ clients: [], statements: [], total: 0 });
+  });
+  try {
+    render(<BillingPanel token="test-admin" canViewProjects />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create Manual Bill' }));
+    fireEvent.change(await screen.findByLabelText('Client / Company'), { target: { value: contact.id } });
+    expect(screen.getByRole('option', { name: types[0].label })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Billing type'), { target: { value: types[1].id } });
+    fireEvent.change(screen.getByLabelText('Project title'), { target: { value: 'Reporting export' } });
+    fireEvent.change(screen.getByLabelText('Amount due'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Bill and Project' }));
+    await screen.findByText('Manual bill and project saved.');
+    expect(submitted).toMatchObject({ clientId: contact.id, billingType: types[1].id, title: 'Reporting export', amount: '1000' });
+    expect(screen.getByRole('link', { name: 'View Project' })).toHaveAttribute('href', `/admin/projects?project=${projectId}`);
+  } finally {
+    if (crypto) Object.defineProperty(window, 'crypto', crypto);
+    else delete window.crypto;
+  }
+});
+
 test('Create Billing directs admins to Add Client when no registered clients exist',async()=>{
  global.fetch=jest.fn(async()=>respond({clients:[],statements:[],total:0}));
  render(<BillingPanel token="test-admin"/>);

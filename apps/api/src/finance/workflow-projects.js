@@ -23,6 +23,7 @@ function configuration(project, client, quote) {
     monthlyMethod: saved.monthlyMethod || (profile.channel === 'website' ? 'external' : 'zeroone'),
     systemId: saved.independentAgreement ? saved.systemId || null : saved.systemId || doc.systemId || profile.systemId || client?.subscriptionSolution || (['pos', 'sync_court'].includes(project.model) ? project.model : null),
     contractFile: saved.contractFile || null,
+    ...(saved.manualBillingType ? { manualBillingType: saved.manualBillingType, manualBillingTypeLabel: saved.manualBillingTypeLabel } : {}),
     mobileApp: saved.mobileApp || null,
     billingPeriod: doc.billingPeriod || 'monthly',
     milestones: manual ? profile.milestones || defaultMilestones() : doc.paymentMilestones || defaultMilestones(),
@@ -94,7 +95,9 @@ async function projects(tx) {
         ? { method: 'in_person', fileId: config.contractFile?.id || null }
         : signedInPerson ? { method: 'in_person', signedOn: registration.signedOn, fileId: registration.contractFileId || null }
           : null;
-    const milestones = ['project', 'hybrid'].includes(config.group) ? milestoneAmounts({ paymentMilestones: config.milestones }, Number(config.total)).map(m => ({ ...m, stageKey: `milestone:${m.id}`, amount: D.money(Math.round(m.amount * 100)) })) : [{ id: 'setup', name: 'Setup fee', stageKey: 'setup', amount: D.money(D.cents(config.total)) }];
+    const milestones = config.manualBillingType
+      ? [{ id: 'manual_billing', stageKey: require('../utils/manual-project-billing').stageKey, name: config.manualBillingTypeLabel, amount: config.total }]
+      : ['project', 'hybrid'].includes(config.group) ? milestoneAmounts({ paymentMilestones: config.milestones }, Number(config.total)).map(m => ({ ...m, stageKey: `milestone:${m.id}`, amount: D.money(Math.round(m.amount * 100)) })) : [{ id: 'setup', name: 'Setup fee', stageKey: 'setup', amount: D.money(D.cents(config.total)) }];
     const revisions = p.quotation_id ? subscriptions.find(s => s.quotationId === p.quotation_id)?.revisions || [] : D.json(p.configuration)?.posProjectRates || [];
     const rateSchedule = revisions.filter(r => r.kind !== 'customization').map(r => ({ sequence: r.sequence, kind: r.kind, effectiveOn: r.effectiveOn, amount: String(r.document.recurringTotal) }));
     const currentRate = require('../utils/pos-upgrade').latestRate(revisions, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }));
@@ -106,7 +109,7 @@ async function projects(tx) {
     }));
     const quotationPaymentVersions = Object.fromEntries([p.quotation_id, ...upgradeQuotations.map(q => q.id)]
       .filter(id => approvedVersions.has(id)).map(id => [id, approvedVersions.get(id)]));
-    return { ...p, ...config, confirmedAgreement, upgradeQuotations, quotationPaymentVersions, clientType: client?.type || config.group, clientName: client?.clientName || 'Archived client', clientEmail: client?.clientEmail || '', clientAddress: client?.clientAddress || '', origin: saved?.independentAgreement ? 'in_person' : registrationOrigin(client, quote), milestones, rateSchedule, sourceDocument: quote?.document || null };
+    return { ...p, ...config, confirmedAgreement, upgradeQuotations, quotationPaymentVersions, clientType: client?.type || config.group, clientName: client?.clientName || 'Archived client', clientEmail: client?.clientEmail || '', clientAddress: client?.clientAddress || '', origin: config.manualBillingType ? 'manual_billing' : saved?.independentAgreement ? 'in_person' : registrationOrigin(client, quote), milestones, rateSchedule, sourceDocument: quote?.document || null };
   });
   const historicalReserveBills = bills.filter(bill => {
     const allocation = bill.document.financeAllocation;
@@ -162,7 +165,8 @@ async function collections(allProjects, tx) {
   for (const bill of bills) {
     const p = findProject(bill); if (!p) continue;
     const link = links.find(l => l.billing_id === bill.id), stageKey = link?.stage_key || billStage(bill, p), historical = bill.document.financeAllocation?.status === 'confirmed';
-    const common = { projectId: p.id, clientId: p.client_id, client: p.clientName, title: p.title, model: p.group, stageKey, upgrade: isUpgradeStage(stageKey), monthly: stageKey.startsWith('monthly:'), billingId: bill.id, historical, currency: bill.document.currency };
+    const common = { projectId: p.id, clientId: p.client_id, client: p.clientName, title: p.title, model: p.group, stageKey, upgrade: isUpgradeStage(stageKey), monthly: stageKey.startsWith('monthly:'), billingId: bill.id, historical, currency: bill.document.currency,
+      ...(bill.document.billingType ? { billingType: bill.document.billingType, billingTypeLabel: bill.document.billingTypeLabel } : {}) };
     const confirmation = confirmed.find(c => c.billing_id === bill.id);
     if (confirmation) {
       const deposit = allocated.filter(a => a.confirmation_id === confirmation.id);

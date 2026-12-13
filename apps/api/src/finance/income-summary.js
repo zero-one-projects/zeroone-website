@@ -17,7 +17,7 @@ function summarize(collections, payments, expenses, filters) {
       monthlyGross: D.money(monthlyGross), monthlyFees: D.money(monthlyFees), monthlyNet: D.money(monthlyGross - monthlyFees),
       monthlyExpenses: D.money(monthlyExpenses), monthlyActual: D.money(monthlyGross - monthlyFees - monthlyExpenses),
       customGross: D.money(sum(collections.filter(r => !r.monthly && !r.upgrade && ['project', 'hybrid'].includes(r.model)))),
-      setupGross: D.money(sum(collections.filter(r => !r.monthly && !r.upgrade && ['solutions', 'subscription'].includes(r.model))))
+      setupGross: D.money(sum(collections.filter(r => !r.monthly && !r.upgrade && !r.billingType && ['solutions', 'subscription'].includes(r.model))))
     }, monthlyExpensePayments
   };
 }

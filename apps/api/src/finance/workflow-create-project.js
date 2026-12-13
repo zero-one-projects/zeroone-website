@@ -63,6 +63,7 @@ async function update(actor, projectId, input, file = null) {
     if (!before) D.fail('Project not found.', 404);
     if (before.quotation_id) D.fail('This project belongs to an approved quotation. Edit its agreement through the quotation workflow.', 409);
     const saved = D.json(before.configuration) || {};
+    if (saved.manualBillingType) D.fail('This project’s agreement details come from its saved manual bill.', 409);
     if (saved.lastUpdateRequestKey === next.requestKey) return { id: projectId };
     if (!input.expectedHash || input.expectedHash !== before.document_hash) D.fail('This project has changed. Reopen it before saving your edits.', 409);
     const P = require('./workflow-projects'), current = await P.project(projectId, tx);

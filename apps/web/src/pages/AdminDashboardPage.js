@@ -2060,7 +2060,7 @@ function AdminDashboardPage({ page = 'dashboard', workspaceSection = 'dashboard'
                 </aside>
               </div>
             </div>
-          ) : page === 'master-data' ? <MasterDataPanel key={workspaceSection} token={token} currentUserId={storedUser?.id} section={workspaceSection} /> : page === 'billing' ? <div><header className="mb-8"><p className="text-xs font-bold uppercase tracking-widest text-slate-500">Sales workspace</p><h1 className="mt-3 text-4xl font-bold">Billing</h1></header><BillingPanel token={token} /></div> : ['clients', 'add-client'].includes(page) ? <ClientRecordsPanel token={token} initialAdd={page === 'add-client'} /> : page === 'contracts' ? <ContractsPanel token={token} /> : ['quotations', 'quotation-list'].includes(page) ? (
+          ) : page === 'master-data' ? <MasterDataPanel key={workspaceSection} token={token} currentUserId={storedUser?.id} section={workspaceSection} /> : page === 'billing' ? <div><header className="mb-8"><p className="text-xs font-bold uppercase tracking-widest text-slate-500">Sales workspace</p><h1 className="mt-3 text-4xl font-bold">Billing</h1></header><BillingPanel token={token} canViewProjects={Boolean(permissions?.finance)} /></div> : ['clients', 'add-client'].includes(page) ? <ClientRecordsPanel token={token} initialAdd={page === 'add-client'} /> : page === 'contracts' ? <ContractsPanel token={token} /> : ['quotations', 'quotation-list'].includes(page) ? (
             <QuotationsPanel key={page} token={token} initialTab={page === 'quotation-list' ? 'list' : 'create'} />
           ) : (
           <div className="max-w-5xl">

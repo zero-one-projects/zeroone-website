@@ -3,7 +3,7 @@ const { financeActor, actualDate } = require('./entry-controls');
 const { projectServiceDates } = require('../../../web/src/utils/projectServiceDates.mjs');
 
 function canComplete(project) {
-  return project.active && !project.balanceNeedsReview && Number(project.total) > 0 &&
+  return project.active && !project.manualBillingType && !project.balanceNeedsReview && Number(project.total) > 0 &&
     Number(project.remaining) === 0 && project.milestones.some(row => Number(row.amount) > 0) &&
     project.milestones.every(row => Number(row.amount) === 0 || Number(row.remaining) === 0);
 }

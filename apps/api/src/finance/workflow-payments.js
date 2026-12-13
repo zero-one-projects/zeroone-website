@@ -8,6 +8,7 @@ function oneTimeRemaining(project, receipts) {
 function stage(project, value, on = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' })) {
   if (typeof value !== 'string') D.fail('Choose the payment purpose.');
   if (value.startsWith('monthly:')) {
+    if (project.manualBillingType) D.fail('This project uses a one-time manual billing statement.');
     const period = value.slice(8);
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || project.group === 'project' || project.billingPeriod === 'yearly' || !project.goLiveOn || period < project.goLiveOn.slice(0, 7)) D.fail('Monthly subscription or maintenance starts at official Go-Live. Annual agreements keep their existing billing schedule.');
     if (!D.cents(project.monthlyFee)) D.fail('Save the agreed monthly fee first.');
@@ -18,7 +19,7 @@ function stage(project, value, on = new Date().toLocaleDateString('en-CA', { tim
   return { ...found, monthly: false };
 }
 async function monthlyAllowed(project, tx) {
-  if (project.group === 'project') return false;
+  if (project.manualBillingType || project.group === 'project') return false;
   if (project.monthlyMethod !== 'zeroone') return false;
   if (!project.systemId) return true;
   return Boolean((await D.one('SELECT show_in_billing FROM subscription_systems WHERE id=:id', { id: project.systemId }, tx))?.show_in_billing);
@@ -174,6 +175,7 @@ async function configure(actor, projectId, input) {
     const current = await D.one('SELECT * FROM finance_projects WHERE id=:id FOR UPDATE', { id: projectId }, tx);
     if (!current) D.fail('Project not found.', 404);
     const p = await P.project(projectId, tx), goLiveOn = input.goLiveOn ? D.date(input.goLiveOn) : p.goLiveOn;
+    if (p.manualBillingType) D.fail('This project uses a one-time manual billing statement.', 409);
     if (input.goLiveOn && p.goLiveOn && p.goLiveOn !== input.goLiveOn && (await P.collections(await P.projects(tx), tx)).some(r => r.projectId === p.id && r.monthly)) D.fail('Monthly payments already use the recorded Go-Live date. Preserve it and review a correction.', 409);
     const monthlyFee = D.money(D.cents(input.monthlyFee ?? p.monthlyFee));
     if ((p.quotation_id || p.rateSchedule.length) && D.cents(monthlyFee) !== D.cents(p.monthlyFee)) D.fail('The monthly price belongs to an approved quotation. Use an approved upgrade or amendment to change it.');

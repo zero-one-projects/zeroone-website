@@ -44,6 +44,16 @@ router.post('/:id/paid', async (req, res, next) => {
   } catch (error) { return next(error); }
 });
 router.get('/clients',async(req,res,next)=>{try{return res.json({clients:await require('../utils/client-billing').clients()});}catch(e){next(e);}});
+router.get('/manual/options', async (req, res, next) => {
+  try { return res.json(await require('../utils/manual-project-billing').options()); }
+  catch (error) { return next(error); }
+});
+router.post('/manual', async (req, res, next) => {
+  try {
+    const { statement, projectId, created } = await require('../utils/manual-project-billing').create(req.body || {}, { id: req.user.sub });
+    return res.status(created ? 201 : 200).json({ statement: serializeBill(statement), projectId, message: 'Manual bill and project saved.' });
+  } catch (error) { return next(error); }
+});
 router.get('/subscriptions', async (req, res, next) => {
   try {
     const rows = await Quotation.findAll({ order: [['id', 'DESC']], logging: false });
