@@ -1,12 +1,12 @@
 # Corporate banks and project finance
 
-Money Flow & Reports (`/admin/finance/flow`) monitors the existing AUB Peso and Dollar Savings bank accounts. The currency-to-account association is stored in `finance_corporate_banks`. The additive migration binds an existing bank only when its corporate name and currency identify it unambiguously; otherwise Alriza selects it through Bank routing settings in Money Flow & Reports. No migration creates a balance, receipt, or payment.
+Money Flow & Reports (`/admin/finance/flow`) monitors the existing AUB Peso and Dollar Savings bank accounts. The currency-to-account association is stored in `finance_corporate_banks`. The deployment keeps valid company routing, matches existing corporate accounts by name and currency, and adds missing account records. Alriza can resolve ambiguous matches through Bank routing settings in Money Flow & Reports. No migration creates a balance, receipt, or payment.
 
 PHP and USD balances, histories, reserve allocations, and monthly operating funds are separate. There is no combined currency total or implicit conversion. The recorded bank balance is the sum of actual signed account movements across all dates; period opening, closing, income, fees, paid expenses, and other outflows have separate labels. Bank statements remain the basis for reconciliation.
 
 ## Receipts
 
-Add Project and Edit Project can save a receiving bank in the project’s currency. Record Payment and automatic allocation use that bank for future receipts in the same currency, including setup fees, milestones, subscriptions, and maintenance. Projects using the company default follow the currency routing in Money Flow & Reports. If routing has not been configured, select an active saved bank in the payment currency. Add a savings account in Money Flow & Reports when the list is empty. Existing verified quotation and invoice sources retain their identity and may be allocated once. Request identifiers, currency/reference claims, immutable source rows, and unique movement keys protect against duplicate entry.
+Project payments and automatic allocation use the company bank for the payment currency. PHP uses the AUB peso account and USD uses the dollar savings account. Finance deployment configures the matched accounts automatically and creates any missing account record without an opening balance. Money Flow & Reports shows the company routing. Previously allocated receipts retain their original ledger entries.
 
 A bill is not a receipt. Only confirming money actually received creates a bank movement. The same receipt powers Client Records, project balances, income reporting, and bank histories. Monthly records retain project/client, solution type, service period, and billing period.
 

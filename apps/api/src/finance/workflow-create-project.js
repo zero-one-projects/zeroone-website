@@ -5,8 +5,7 @@ async function options(actor) {
   require('./entry-controls').financeActor(actor);
   return {
     clients: (await Client.findAll({ where: { isActive: true }, order: [['clientName', 'ASC']], logging: false })).map(c => ({ id: c.id, name: c.clientName, email: c.clientEmail })),
-    systems: (await require('../master-data/service').systems()).filter(s => s.category === 'subscription'),
-    banks: await D.rows("SELECT id,name,currency FROM finance_accounts WHERE kind='bank' AND is_active=1 ORDER BY name")
+    systems: (await require('../master-data/service').systems()).filter(s => s.category === 'subscription')
   };
 }
 
@@ -48,8 +47,7 @@ async function create(actor, input, file = null) {
     if (prior) return { id: prior.id };
     if (!contract) D.fail('Upload a contract PDF to add this project.');
     const systemId = input.type === 'subscription' ? await require('../master-data/service').ensureCustomSystem(actor, title, tx) : readySystem?.id || null;
-    const receivingAccountId = await require('./corporate-banks').projectBank(currency, input.receivingAccountId, tx);
-    const id = D.id(), configuration = { ...profile, receivingAccountId, rushFee, additionalFeatures, ...(systemId ? { systemId } : {}), mobileApp, independentAgreement: true, origin: 'in_person', creationRequestKey: requestKey, monthlyMethod: input.monthlyMethod || 'zeroone' };
+    const id = D.id(), configuration = { ...profile, rushFee, additionalFeatures, ...(systemId ? { systemId } : {}), mobileApp, independentAgreement: true, origin: 'in_person', creationRequestKey: requestKey, monthlyMethod: input.monthlyMethod || 'zeroone' };
     configuration.contractFile = await attachContract(actor, id, client.id, contract, tx);
     const model = input.type;
     await D.run(`INSERT INTO finance_projects (id,client_id,document_hash,title,model,currency,contract_value,status,shares,configuration,go_live_on) VALUES (:id,:client,:hash,:title,:model,:currency,:total,'approved',:shares,:configuration,:live)`, { id, client: client.id, hash: require('../utils/quotation-response').documentHash(configuration), title, model, currency, total, shares: JSON.stringify(require('./engine').defaultShares), configuration: JSON.stringify(configuration), live: profile.goLiveOn || null }, tx);
@@ -87,9 +85,7 @@ async function update(actor, projectId, input, file = null) {
     if (input.paymentInstructions === undefined) next.profile.paymentInstructions = current.paymentInstructions;
     if (input.type === current.group && ['project','hybrid'].includes(current.group)) next.profile.milestones = next.profile.milestones.map((m,i) => ({ ...m, name: current.milestones[i]?.name || m.name, description: current.milestones[i]?.description || m.description }));
     const systemId = input.type === 'subscription' && activity && current.systemId ? current.systemId : input.type === 'subscription' ? await require('../master-data/service').ensureCustomSystem(actor, next.title, tx) : next.readySystem?.id || null;
-    const bankChoice = input.receivingAccountId === undefined ? saved.receivingAccountId : input.receivingAccountId;
-    const receivingAccountId = await require('./corporate-banks').projectBank(next.currency, bankChoice, tx);
-    const configuration = { ...saved, ...next.profile, receivingAccountId, systemId, rushFee: next.rushFee, additionalFeatures: next.additionalFeatures, mobileApp: next.mobileApp, monthlyMethod: input.monthlyMethod || 'zeroone', lastUpdateRequestKey: next.requestKey, independentAgreement: true, origin: 'in_person' };
+    const configuration = { ...saved, ...next.profile, systemId, rushFee: next.rushFee, additionalFeatures: next.additionalFeatures, mobileApp: next.mobileApp, monthlyMethod: input.monthlyMethod || 'zeroone', lastUpdateRequestKey: next.requestKey, independentAgreement: true, origin: 'in_person' };
     if (next.contract) configuration.contractFile = await attachContract(actor, projectId, client.id, next.contract, tx);
     const hash = require('../utils/quotation-response').documentHash(configuration);
     await D.run('UPDATE finance_projects SET client_id=:client,title=:title,model=:model,currency=:currency,contract_value=:total,go_live_on=:live,configuration=:configuration,document_hash=:hash WHERE id=:id', { id: projectId, client: client.id, title: next.title, model: input.type, currency: next.currency, total: next.total, live: next.profile.goLiveOn || null, configuration: JSON.stringify(configuration), hash }, tx);

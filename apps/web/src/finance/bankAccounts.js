@@ -1,5 +1,4 @@
-export function receivingAccount(data, currency, projectAccountId = null) {
- if (projectAccountId) return data.accounts.find(account => account.id === projectAccountId && account.currency === currency && account.kind === 'bank' && account.is_active !== false && account.is_active !== 0);
+export function receivingAccount(data, currency) {
  const destination = data.bankDestinations?.find(bank => bank.currency === currency);
  if (destination) return data.accounts.find(account => account.id === destination.account_id && account.currency === currency && account.is_active !== false && account.is_active !== 0);
  // Older workspace payloads may not yet include routing metadata.

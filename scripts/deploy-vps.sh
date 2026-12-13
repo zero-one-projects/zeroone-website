@@ -50,14 +50,18 @@ fi
 compose exec -T -e WORKSPACE_MODE=live api node <<'NODE'
 const { users } = require('./src/master-data/service');
 const { get } = require('./src/master-data/payout-settings');
+const { ensureDefaults } = require('./src/finance/corporate-banks');
 const { sequelize } = require('./src/config/database');
 
-Promise.all([users(), get()]).then(([accounts]) => {
+ensureDefaults().then(banks => {
+  console.log('Bank routing configured for ' + banks.map(bank => bank.currency).sort().join(' and ') + '.');
+  return Promise.all([users(), get()]);
+}).then(([accounts]) => {
   console.log(`Master Data verified with ${accounts.length} admin accounts.`);
   const owner = accounts.find(account => account.ownerKey === 'alriza');
   console.log(owner?.isActive ? 'Finance owner account is active.' : 'Finance owner account requires activation.');
 }).catch(error => {
-  console.error('Master Data verification failed.', error.name, error.original?.code);
+  console.error('Production data verification failed.', error.statusCode === 409 ? error.message : error.original?.code || error.name);
   process.exitCode = 1;
 }).finally(() => sequelize.close());
 NODE
