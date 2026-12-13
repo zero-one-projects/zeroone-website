@@ -22,6 +22,7 @@ function configuration(project, client, quote) {
     goLiveOn: project.go_live_on ? D.day(project.go_live_on) : saved.goLiveOn || (manual ? profile.goLiveOn : doc.goLiveOn) || '',
     monthlyMethod: saved.monthlyMethod || (profile.channel === 'website' ? 'external' : 'zeroone'),
     systemId: saved.independentAgreement ? saved.systemId || null : saved.systemId || doc.systemId || profile.systemId || client?.subscriptionSolution || (['pos', 'sync_court'].includes(project.model) ? project.model : null),
+    receivingAccountId: saved.receivingAccountId || null,
     contractFile: saved.contractFile || null,
     ...(saved.manualBillingType ? { manualBillingType: saved.manualBillingType, manualBillingTypeLabel: saved.manualBillingTypeLabel } : {}),
     mobileApp: saved.mobileApp || null,

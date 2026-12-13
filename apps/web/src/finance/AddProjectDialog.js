@@ -20,12 +20,12 @@ export default function AddProjectDialog({ request, onSave, onClose, clientId, p
   const initial = project ? {
     clientId: project.client_id, expectedHash: project.document_hash, type: project.group,
     title: project.title, systemId: project.systemId || '', mobileApp: project.mobileApp || 'none',
-    currency: project.currency, developmentFee: project.basePrice ?? saved.developmentFee ?? project.total,
+    currency: project.currency, receivingAccountId: project.receivingAccountId || '', developmentFee: project.basePrice ?? saved.developmentFee ?? project.total,
     rushFee: project.rushFee || '', additionalFeatures: project.additionalFeatures || 'none', monthlyFee: project.monthlyFee || '0.00',
     monthlyMethod: project.monthlyMethod || 'zeroone', goLiveOn: project.goLiveOn || '', notes: saved.notes || project.notes || '',
     ...Object.fromEntries(defaultMilestones().map(m => [m.id + 'Percentage', m.percentage])),
     ...Object.fromEntries((project.milestones || []).filter(m => m.percentage != null).map(m => [m.id + 'Percentage', m.percentage ?? 0]))
-  } : { clientId: clientId || '', type: 'project', mobileApp: 'none', currency: 'PHP', developmentFee: '0.00', rushFee: '', additionalFeatures: 'none', monthlyFee: '0.00', monthlyMethod: 'zeroone', goLiveOn: '', ...Object.fromEntries(defaultMilestones().map(m => [m.id + 'Percentage', m.percentage])) };
+  } : { clientId: clientId || '', type: 'project', mobileApp: 'none', currency: 'PHP', receivingAccountId: '', developmentFee: '0.00', rushFee: '', additionalFeatures: 'none', monthlyFee: '0.00', monthlyMethod: 'zeroone', goLiveOn: '', ...Object.fromEntries(defaultMilestones().map(m => [m.id + 'Percentage', m.percentage])) };
   const contractLabel = project ? 'Contract PDF (optional, maximum 2 MB)' : 'Contract PDF (required, maximum 2 MB)';
   const sections = options && [
     { title: 'Client & project',
@@ -41,7 +41,22 @@ export default function AddProjectDialog({ request, onSave, onClose, clientId, p
     },
     { title: 'Pricing & billing',
       fields: [
-        F('currency', 'Currency', 'select', { options: choices([['PHP', 'PHP'], ['USD', 'USD']]) }),
+        F('currency', 'Currency', 'select', { render: (v, change) => <select aria-label="Currency" value={v.currency} onChange={event => {
+          change('currency', event.target.value);
+          change('receivingAccountId', '');
+        }}><option value="PHP">PHP</option><option value="USD">USD</option></select> }),
+        F('receivingAccountId', 'Receiving bank account', 'select', { render: (v, change) => {
+          const banks = (options.banks || []).filter(bank => bank.currency === v.currency);
+          const unavailable = v.receivingAccountId && !banks.some(bank => bank.id === v.receivingAccountId);
+          return <>
+            <select aria-label="Receiving bank account" value={v.receivingAccountId} onChange={event => change('receivingAccountId', event.target.value)}>
+              <option value="">Use company default</option>
+              {unavailable && <option value={v.receivingAccountId} disabled>Previously selected bank is unavailable</option>}
+              {banks.map(bank => <option key={bank.id} value={bank.id}>{bank.name}</option>)}
+            </select>
+            {banks.length === 0 && <small>Add a {v.currency} savings account in <a className="underline" href="/admin/finance/flow">Money Flow &amp; Reports</a>.</small>}
+          </>;
+        } }),
         F('developmentFee', 'Agreed development / purchase price', 'money', { when: v => ['project', 'hybrid'].includes(v.type) }),
         F('developmentFee', 'Agreed setup / development fee', 'money', { when: v => ['solutions', 'subscription'].includes(v.type) }),
         F('rushFee', 'Rush fee (optional)', 'money', { required: false }),

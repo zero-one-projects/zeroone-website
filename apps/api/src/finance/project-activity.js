@@ -6,7 +6,7 @@ const labels = {
   title: 'Project name', clientId: 'Client', model: 'Solution type', systemId: 'Subscription system',
   mobileApp: 'Mobile application', currency: 'Currency', developmentFee: 'Setup / development fee',
   monthlyFee: 'Monthly fee', rushFee: 'Rush fee', additionalFeatures: 'Additional features',
-  goLiveOn: 'Go-Live date', monthlyMethod: 'Monthly billing location', notes: 'Remarks',
+  receivingAccountId: 'Receiving bank account', goLiveOn: 'Go-Live date', monthlyMethod: 'Monthly billing location', notes: 'Remarks',
   enabled: 'Automatic billing', firstSendOn: 'First send date', contractFile: 'Contract PDF'
 };
 const modelLabels = { project: 'Custom Development', solutions: 'Subscription-Based Solutions',
@@ -26,6 +26,7 @@ function projectChanges(action, before, after, names) {
     const value = snapshot[key];
     if (moneyFields.includes(key)) return money(value || 0, snapshot.currency || next.currency || old.currency || 'PHP');
     if (key === 'clientId') return value ? names.clients.get(value) || 'Client unavailable' : '';
+    if (key === 'receivingAccountId') return value ? names.accounts.get(value) || 'Bank account unavailable' : 'Company default';
     if (key === 'systemId') return value ? names.systems.get(value) || 'System unavailable' : '';
     if (key === 'model') return modelLabels[value] || value || '';
     if (key === 'mobileApp') return value === 'included' ? 'Included' : 'None';
@@ -73,10 +74,11 @@ async function history(id, page) {
     require('./db').rows('SELECT id,name FROM finance_accounts')
   ]);
   const names = { clients: new Map(clients.map(client => [client.id, client.clientName])),
-    systems: new Map(systems.map(system => [system.id, system.name])) };
+    systems: new Map(systems.map(system => [system.id, system.name])),
+    accounts: new Map(accounts.map(account => [account.id, account.name])) };
   return { ...result, entries: result.entries.map(row => activity.entry(row, (action, before, after) => (
     projectChanges(action, before, after, names)
-  ), { accounts: new Map(accounts.map(account => [account.id, account.name])), projectCurrency: project.currency })) };
+  ), { accounts: names.accounts, projectCurrency: project.currency })) };
 }
 
 module.exports = { history };

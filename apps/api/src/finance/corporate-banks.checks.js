@@ -177,5 +177,33 @@ module.exports = async ({ D, S, actors, api, today, contractFile }) => {
  } finally {
   await banks.configure(actor, 'USD', usd.id);
  }
+ const projectBank = await S.account(actor, { name: 'Project USD test bank', kind: 'bank', currency: 'USD', ledgerCode: '1010' });
+ const routedInput = { clientId: client.id, title: 'Project bank routing', type: 'subscription',
+  currency: 'USD', developmentFee: '100.00', requestKey: D.id(), receivingAccountId: fallbackBank.id };
+ await assert.rejects(creator.create(actor, { ...routedInput, receivingAccountId: php.id }, contractFile), /active USD bank/);
+ const routed = await creator.create(actor, routedInput, contractFile);
+ const projects = require('./workflow-projects');
+ const routedBill = await PAY.bill(actor, routed.id, { stageKey: 'setup', issuedOn: today, dueOn: today });
+ const payment = { stageKey: 'setup', amount: '40.00', date: today, reference: 'USD-PROJECT-BANK-1', requestKey: D.id(), billingId: routedBill.id };
+ await assert.rejects(PAY.record(actor, routed.id, { ...payment, accountId: usd.id }), /receiving bank saved on this project/);
+ await PAY.record(actor, routed.id, payment);
+ const beforeEdit = await projects.project(routed.id);
+ assert.equal(beforeEdit.receivingAccountId, fallbackBank.id);
+ await creator.update(actor, routed.id, {
+  ...routedInput, expectedHash: beforeEdit.document_hash, requestKey: D.id(), receivingAccountId: projectBank.id
+ });
+ const history = await require('./project-activity').history(routed.id, 1);
+ assert(history.entries.some(entry => entry.changes?.some(change =>
+  change.field === 'receivingAccountId' && change.before === 'Fallback USD test bank' && change.after === 'Project USD test bank')));
+ const verified = await api(actor, '/api/admin/billing/' + routedBill.id + '/paid', {
+  confirmed: true, paymentDetails: { paymentMode: 'bank', paymentDate: today, reference: 'USD-PROJECT-BANK-2' }
+ });
+ assert.equal(verified.status, 200, await verified.clone().text());
+ await PAY.syncBankCollections(actor);
+ const allocations = await D.rows('SELECT account_id,amount FROM finance_invoice_payments WHERE billing_id=:id ORDER BY amount', { id: routedBill.id });
+ assert.deepEqual(allocations, [
+  { account_id: fallbackBank.id, amount: '40.00' }, { account_id: projectBank.id, amount: '60.00' }
+ ]);
+ assert.equal((await banks.destinations()).find(bank => bank.currency === 'USD').account_id, usd.id);
  console.log('Corporate bank checks passed: currency routing, monthly receipts, funded-project expenses, actual payments, idempotency, accounting sync and distinct bank histories.');
 };

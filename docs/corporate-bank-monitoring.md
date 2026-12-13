@@ -6,7 +6,7 @@ PHP and USD balances, histories, reserve allocations, and monthly operating fund
 
 ## Receipts
 
-Project Record Payment preselects the designated receiving bank for the project's currency, including setup fees, milestones, subscriptions, and maintenance. If routing has not been configured, select an active saved bank in the payment currency. Add a savings account in Money Flow & Reports when the list is empty. Existing verified quotation and invoice sources retain their identity and may be allocated once. Request identifiers, currency/reference claims, immutable source rows, and unique movement keys protect against duplicate entry.
+Add Project and Edit Project can save a receiving bank in the project’s currency. Record Payment and automatic allocation use that bank for future receipts in the same currency, including setup fees, milestones, subscriptions, and maintenance. Projects using the company default follow the currency routing in Money Flow & Reports. If routing has not been configured, select an active saved bank in the payment currency. Add a savings account in Money Flow & Reports when the list is empty. Existing verified quotation and invoice sources retain their identity and may be allocated once. Request identifiers, currency/reference claims, immutable source rows, and unique movement keys protect against duplicate entry.
 
 A bill is not a receipt. Only confirming money actually received creates a bank movement. The same receipt powers Client Records, project balances, income reporting, and bank histories. Monthly records retain project/client, solution type, service period, and billing period.
 

@@ -73,17 +73,21 @@ async function recordUnbilledMonth(actor, projectId, input) {
 async function syncBankCollections(actor) {
   C.financeActor(actor);
   const destinations = await require('./corporate-banks').destinations();
-  if (!destinations.length) return;
   await P.sync(actor);
-  const receipts = await P.collections(await P.projects());
-  for (const receipt of receipts) {
-    const bank = destinations.find(destination => destination.currency === receipt.currency);
-    if (!bank || receipt.allocated || receipt.historical || receipt.adjusted || receipt.reviewWarning) continue;
+  const projects = await P.projects();
+  if (!destinations.length && !projects.some(project => project.receivingAccountId)) return;
+  const byId = new Map(projects.map(project => [project.id, project]));
+  for (const receipt of await P.collections(projects)) {
+    if (receipt.allocated || receipt.historical || receipt.adjusted || receipt.reviewWarning) continue;
+    const project = byId.get(receipt.projectId);
+    const projectBank = project?.currency === receipt.currency && project.receivingAccountId;
+    const accountId = projectBank || destinations.find(destination => destination.currency === receipt.currency)?.account_id;
+    if (!accountId) continue;
     // Reuse the existing receipt allocation path and leave blocked receipts in the pending list.
     try {
       await record(actor, receipt.projectId, {
         sourceKey: receipt.key,
-        accountId: bank.account_id,
+        accountId,
         requestKey: receipt.key.slice(3)
       });
     } catch (error) {
@@ -97,18 +101,17 @@ async function record(actor, projectId, input) {
   if (input.sourceKey) {
     const p = await P.project(projectId), receipt = (await P.collections(await P.projects())).find(r => r.projectId === p.id && r.key === input.sourceKey);
     if (!receipt || receipt.allocated) D.fail('Choose a confirmed payment awaiting account allocation.');
-    const common = { ...input, accountId: await banks.receiving(receipt.currency, input.accountId), amount: receipt.amount, date: receipt.date, reference: receipt.reference, requestKey: key(input.requestKey) };
+    const common = { ...input, accountId: await banks.receiving(receipt.currency, input.accountId, undefined, true, projectId), amount: receipt.amount, date: receipt.date, reference: receipt.reference, requestKey: key(input.requestKey) };
     if (receipt.key.startsWith('QP:')) return S.importCollection(actor, { ...common, paymentId: receipt.key.slice(3) });
     if (receipt.billingId) return S.invoicePayment(actor, { ...common, billingId: receipt.billingId, amount: receipt.unallocatedAmount ?? receipt.amount });
     D.fail('This payment source cannot be allocated here.');
   }
   if (input.billingId) return recordBill(actor, projectId, input);
-  const projectCurrency = (await P.project(projectId)).currency;
-  input = { ...input, accountId: await banks.receiving(projectCurrency, input.accountId) };
   if (input.createMonthlyBill === true) return recordUnbilledMonth(actor, projectId, input);
   return D.sequelize.transaction({ logging: false }, async tx => {
     await D.one('SELECT id FROM finance_projects WHERE id=:id FOR UPDATE', { id: projectId }, tx);
     const p = await P.project(projectId, tx), purpose = stage(p, input.stageKey, input.date);
+    input = { ...input, accountId: await banks.receiving(p.currency, input.accountId, tx, true, projectId) };
     if (!p.active) D.fail('Choose an active registered project.');
     const date = C.actualDate(input.date), amount = D.cents(input.amount), fee = D.cents(input.processingFee || '0');
     if (!amount || fee >= amount) D.fail('Enter a positive payment with a smaller nonnegative processing fee.');
@@ -140,7 +143,7 @@ async function recordBill(actor, projectId, input, existingTransaction = null) {
     if (!linked || linked.project.id !== projectId) D.fail('Choose a bill belonging to this project.');
     await D.one('SELECT id FROM finance_projects WHERE id=:id FOR UPDATE', { id: projectId }, tx);
     const previous = await D.one('SELECT id FROM finance_invoice_payments WHERE request_key=:key', { key: key(input.requestKey) }, tx);
-    input = { ...input, accountId: await require('./corporate-banks').receiving(billing.document.currency, input.accountId) };
+    input = { ...input, accountId: await require('./corporate-banks').receiving(billing.document.currency, input.accountId, tx, true, projectId) };
     if (!previous && !billing.paidAt) {
       if (!P.isUpgradeStage(linked.stageKey)) {
         const purpose = stage(linked.project, linked.stageKey, billing.document.issuedOn || input.date);

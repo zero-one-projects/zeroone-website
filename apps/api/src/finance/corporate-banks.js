@@ -12,14 +12,26 @@ async function migrate() {
 async function destinations(tx) {
  return D.rows("SELECT b.currency,b.account_id,a.name,a.ledger_code FROM finance_corporate_banks b JOIN finance_accounts a ON a.id=b.account_id WHERE a.kind='bank' AND a.is_active=1 AND a.currency=b.currency", {}, tx);
 }
-async function receiving(currency, selected, tx, required = true) {
+async function projectBank(currency, accountId, tx) {
+ if (accountId == null || accountId === '') return null;
+ if (typeof accountId !== 'string' || !await D.one("SELECT id FROM finance_accounts WHERE id=:id AND currency=:currency AND kind='bank' AND is_active=1", { id: accountId, currency }, tx)) {
+  D.fail(`Choose an active ${currency} bank account.`);
+ }
+ return accountId;
+}
+async function receiving(currency, selected, tx, required = true, projectId = null) {
+ if (projectId) {
+  const project = await D.one('SELECT configuration FROM finance_projects WHERE id=:id AND currency=:currency', { id: projectId, currency }, tx);
+  const accountId = D.json(project?.configuration)?.receivingAccountId;
+  if (accountId) {
+   if (selected && selected !== accountId) D.fail('Use the receiving bank saved on this project.');
+   return projectBank(currency, accountId, tx);
+  }
+ }
  const bank = (await destinations(tx)).find(b => b.currency === currency);
  if (!bank) {
   if (!selected) D.fail(`Select a ${currency} receiving bank account. Add one in Money Flow & Reports if needed.`);
-  if (required && (typeof selected !== 'string' || !await D.one("SELECT id FROM finance_accounts WHERE id=:id AND currency=:currency AND kind='bank' AND is_active=1", { id: selected, currency }, tx))) {
-   D.fail(`Choose an active ${currency} bank account.`);
-  }
-  return selected;
+  return required ? projectBank(currency, selected, tx) : selected;
  }
  if (selected && selected !== bank.account_id) D.fail(`${currency} client payments must be received in ${labels[currency]}.`);
  return bank.account_id;
@@ -36,4 +48,4 @@ async function configure(actor, currency, accountId) {
   return { currency, accountId };
  });
 }
-module.exports = { labels, migrate, destinations, receiving, configure };
+module.exports = { labels, migrate, destinations, receiving, projectBank, configure };

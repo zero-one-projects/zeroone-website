@@ -92,7 +92,9 @@ test('Add Project saves independent payment terms and returns to the main projec
   let saved = false;
   const created = { ...project, id: 'in-person-new', title: 'New development agreement', group: 'project', origin: 'in_person', monthlyFee: '0.00', goLiveOn: '2026-12-01' };
   global.fetch = jest.fn(async (url, init) => {
-    if (url.endsWith('/project-options')) return { ok: true, json: async () => ({ clients: [{ id: 'client-one', name: 'Saved client', email: 'saved@example.com' }], systems: [{ id: 'pos', name: 'Cloud POS', category: 'subscription' }] }) };
+    if (url.endsWith('/project-options')) return { ok: true, json: async () => ({ clients: [{ id: 'client-one', name: 'Saved client', email: 'saved@example.com' }], systems: [{ id: 'pos', name: 'Cloud POS', category: 'subscription' }], banks: [
+      { id: 'peso-bank', name: 'Peso Savings', currency: 'PHP' }, { id: 'usd-bank', name: 'USD Savings', currency: 'USD' }
+    ] }) };
     if (url.endsWith('/workspace/projects') && init.method === 'POST') { saved = true; return { ok: true, json: async () => ({ project: { id: created.id }, message: 'In-person project added to the client record.' }) }; }
     return { ok: true, json: async () => ({ ...payload, projects: saved ? [project, created] : [project] }) };
   });
@@ -105,6 +107,11 @@ test('Add Project saves independent payment terms and returns to the main projec
   expect(screen.getByRole('option', { name: 'Saved client' })).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Application Included'), { target: { value: 'included' } });
   fireEvent.change(screen.getByLabelText('Project name'), { target: { value: created.title } });
+  fireEvent.change(screen.getByLabelText('Receiving bank account'), { target: { value: 'peso-bank' } });
+  fireEvent.change(within(screen.getByRole('dialog', { name: 'Add Project' })).getByLabelText('Currency'), { target: { value: 'USD' } });
+  expect(screen.getByLabelText('Receiving bank account')).toHaveValue('');
+  expect(screen.queryByRole('option', { name: 'Peso Savings' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Receiving bank account'), { target: { value: 'usd-bank' } });
   expect(screen.getByLabelText('Official Go-Live date (optional)')).not.toBeRequired();
   fireEvent.change(screen.getByLabelText('Official Go-Live date (optional)'), { target: { value: '2026-12-01' } });
   expect(screen.getByText(/Three months of free support: 2026-12-01 through 2027-02-28/)).toBeInTheDocument();
@@ -117,7 +124,7 @@ test('Add Project saves independent payment terms and returns to the main projec
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add Project' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   const [, init] = fetch.mock.calls.find(([url, config]) => url.endsWith('/workspace/projects') && config.method === 'POST');
-  expect(JSON.parse(init.body.get('payload'))).toEqual(expect.objectContaining({ clientId: 'client-one', title: created.title, type: 'project', mobileApp: 'included', developmentFee: '10000.00', rushFee: '500.00', additionalFeatures: 'medium_features_server_upgrade', monthlyFee: 0, goLiveOn: '2026-12-01', upfrontPercentage: 30, developmentPercentage: 50, go_livePercentage: 20 }));
+  expect(JSON.parse(init.body.get('payload'))).toEqual(expect.objectContaining({ clientId: 'client-one', title: created.title, type: 'project', mobileApp: 'included', currency: 'USD', receivingAccountId: 'usd-bank', developmentFee: '10000.00', rushFee: '500.00', additionalFeatures: 'medium_features_server_upgrade', monthlyFee: 0, goLiveOn: '2026-12-01', upfrontPercentage: 30, developmentPercentage: 50, go_livePercentage: 20 }));
   expect(await screen.findByRole('heading', { name: 'Client projects and systems' })).toBeInTheDocument();
   expect(await screen.findByText(created.title)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Back to projects' })).not.toBeInTheDocument();
@@ -215,9 +222,11 @@ test('project fields and save stay locked until a client is selected and relock 
 
 test('Open Project shows the overview before Edit Project opens the saved form', async () => {
  const entries = [];
- let current = { ...project, group: 'subscription', basePrice: '5000.00', rushFee: '250.00', total: '5250.00', mobileApp: 'included', additionalFeatures: 'minor_features', document_hash: 'original-project-hash', notes: 'Existing remarks', configuration: { notes: 'Existing remarks' } };
+ let current = { ...project, group: 'subscription', basePrice: '5000.00', rushFee: '250.00', total: '5250.00', mobileApp: 'included', additionalFeatures: 'minor_features', document_hash: 'original-project-hash', receivingAccountId: 'old-bank', notes: 'Existing remarks', configuration: { notes: 'Existing remarks' } };
  global.fetch = jest.fn(async (url, init) => {
-  if (url.endsWith('/project-options')) return { ok: true, json: async () => ({ clients: [{ id: 'client-one', name: current.clientName, email: 'saved@example.com' }], systems: [] }) };
+  if (url.endsWith('/project-options')) return { ok: true, json: async () => ({ clients: [{ id: 'client-one', name: current.clientName, email: 'saved@example.com' }], systems: [], banks: [
+   { id: 'old-bank', name: 'Old bank', currency: 'PHP' }, { id: 'new-bank', name: 'New bank', currency: 'PHP' }
+  ] }) };
   if (url.includes('/history?')) return { ok: true, json: async () => ({ entries: [...entries], page: 1, pageSize: 5, total: entries.length }) };
   if (url.endsWith('/projects/project-one') && init.method === 'PATCH') {
    const body = JSON.parse(init.body);
@@ -237,6 +246,9 @@ test('Open Project shows the overview before Edit Project opens the saved form',
  expect(await within(dialog).findByLabelText('Project name')).toHaveValue('POS system');
  expect(within(dialog).getByLabelText('Solution type')).toHaveValue('subscription');
  expect(within(dialog).getByLabelText('Client name')).toHaveValue('client-one');
+ const bank = within(dialog).getByLabelText('Receiving bank account');
+ expect(bank).toHaveValue('old-bank');
+ fireEvent.change(bank, { target: { value: 'new-bank' } });
  expect(within(dialog).getByLabelText('Agreed setup / development fee')).toHaveValue('5,000.00');
  expect(within(dialog).getByLabelText('Rush fee (optional)')).toHaveValue('250.00');
  expect(within(dialog).queryByLabelText('Remarks')).not.toBeInTheDocument();
@@ -250,7 +262,7 @@ test('Open Project shows the overview before Edit Project opens the saved form',
  expect(historyPanel.getByRole('heading', { name: 'Project edit history' })).toHaveFocus();
  expect(screen.getByRole('heading', { name: 'Setup fee / development milestones' })).toBeInTheDocument();
  const [, init] = fetch.mock.calls.find(([, config]) => config?.method === 'PATCH');
- expect(JSON.parse(init.body)).toMatchObject({ title: 'Updated project name', expectedHash: 'original-project-hash', developmentFee: '5000.00', rushFee: '250.00', notes: 'Existing remarks' });
+ expect(JSON.parse(init.body)).toMatchObject({ title: 'Updated project name', expectedHash: 'original-project-hash', developmentFee: '5000.00', rushFee: '250.00', receivingAccountId: 'new-bank', notes: 'Existing remarks' });
 });
 
 test('editing errors keep the saved form open and Payments & Billing remains available', async () => {

@@ -697,7 +697,7 @@ async function move(actor, values, tx, contra,posting={},settlement=null) {
   }, tx);
   if (!account?.is_active || account.currency !== values.currency) fail('Choose an active account in the same currency.');
   if (Number(values.amount) < 0 && cents(await accountBalance(account.id, tx)) < Math.round(-Number(values.amount) * 100)) fail('The selected account has insufficient recorded funds.');
-  if (['project_collection', 'invoice_collection', 'verified_collection'].includes(values.kind)) await require('./corporate-banks').receiving(values.currency, values.account_id, tx, false);
+  if (['project_collection', 'invoice_collection', 'verified_collection'].includes(values.kind)) await require('./corporate-banks').receiving(values.currency, values.account_id, tx, false, values.project_id);
   const movement = {
     id: id(),
     ...values,
