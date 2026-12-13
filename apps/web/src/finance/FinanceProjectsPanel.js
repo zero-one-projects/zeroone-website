@@ -36,8 +36,17 @@ export default function FinanceProjectsPanel({ data, openForm, download, clientI
   const accountField = F('accountId', 'Receiving / paying cash or bank account', 'select', { options: options(data.accounts.filter(a => a.is_active !== false && a.is_active !== 0 && (!project || a.currency === project.currency))) });
   const paymentFields = [accountField, F('date', 'Actual payment date', 'date'), F('amount', 'Client payment amount', 'number'), F('reference', 'Payment reference'), F('processingFee', 'Processing fee (zero when none)', 'number'), F('feeProvider', 'Payment processor', 'text', { required: false, when: v => Number(v.processingFee) > 0 }), F('feeAccountCode', 'Processing fee expense account', 'select', { options: data.chart.filter(c => c.category === 'expense').map(c => ({ value: c.code, label: `${c.code} — ${c.name}` })), when: v => Number(v.processingFee) > 0 }), F('receiptId', 'Supporting payment evidence', 'receipt', { upload: data.upload, required: false })];
   function payment(p, stageKey, amount, bill = null, source = null, extra = {}) {
-    const bank = receivingAccount(data, source?.currency || bill?.document.currency || p.currency);
-    const receivingField = F('accountId', 'Receiving bank account', 'custom', { render: () => <input aria-label="Receiving bank account" readOnly value={bank?.name || ''} placeholder="Configure the receiving bank in Money Flow & Reports" /> });
+    const currency = source?.currency || bill?.document.currency || p.currency;
+    const bank = receivingAccount(data, currency);
+    const eligibleBanks = bank ? [bank] : data.accounts.filter(account =>
+      account.kind === 'bank' && account.currency === currency && account.is_active !== false && account.is_active !== 0);
+    const receivingField = F('accountId', 'Receiving bank account', 'custom', { render: (values, change) => <>
+      <select aria-label="Receiving bank account" required value={values.accountId} onChange={event => change('accountId', event.target.value)}>
+        <option value="">Select a {currency} bank account</option>
+        {eligibleBanks.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
+      </select>
+      {!eligibleBanks.length && <small>Add a {currency} savings account in <a className="underline" href="/admin/finance/flow">Money Flow &amp; Reports</a>.</small>}
+    </> });
     openForm(source ? 'Allocate confirmed payment to an account' : 'Confirm client payment', `/projects/${p.id}/payments`, source ? [receivingField, ...(Number(source.fee) > 0 ? [paymentFields.find(f => f.name === 'feeAccountCode')] : [])] : paymentFields.map(field => field.name === 'accountId' ? receivingField : field), { ...extra, accountId: bank?.id || '', stageKey, amount, processingFee: '0.00', date: today(), ...(bill ? { billingId: bill.id } : {}), ...(source ? { sourceKey: source.key, processingFee: source.fee } : {}) });
   }
   function recordMonthlyPeriod(period) {

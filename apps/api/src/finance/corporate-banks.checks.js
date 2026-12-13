@@ -159,5 +159,23 @@ module.exports = async ({ D, S, actors, api, today, contractFile }) => {
   date: today, reference: 'SAAS-MONTHLY-PAYMENT', requestKey: D.id() });
  assert.equal(await monthlyBalance(), monthlyBefore - 3000);
  assert.equal(await reserveBalance(), reserveAfter);
+ const fallbackBank = await S.account(actor, { name: 'Fallback USD test bank', kind: 'bank', currency: 'USD', ledgerCode: '1010' });
+ const cash = await S.account(actor, { name: 'Fallback USD test cash', kind: 'cash', currency: 'USD', ledgerCode: '1000' });
+ const fallbackProject = await creator.create(actor, {
+  clientId: client.id, title: 'Unconfigured USD bank routing', type: 'subscription',
+  currency: 'USD', developmentFee: '25.00', requestKey: D.id()
+ }, contractFile);
+ await D.run("DELETE FROM finance_corporate_banks WHERE currency='USD'");
+ try {
+  const payment = { ...paymentInput, amount: '25.00', reference: 'USD-FALLBACK-COLLECTION', requestKey: D.id() };
+  await assert.rejects(PAY.record(actor, fallbackProject.id, payment), /Select a USD receiving bank/);
+  await assert.rejects(PAY.record(actor, fallbackProject.id, { ...payment, accountId: php.id }), /active USD bank/);
+  await assert.rejects(PAY.record(actor, fallbackProject.id, { ...payment, accountId: cash.id }), /active USD bank/);
+  await PAY.record(actor, fallbackProject.id, { ...payment, accountId: fallbackBank.id });
+  assert.equal(await S.accountBalance(fallbackBank.id), '25.00');
+  assert(!(await banks.destinations()).some(bank => bank.currency === 'USD'));
+ } finally {
+  await banks.configure(actor, 'USD', usd.id);
+ }
  console.log('Corporate bank checks passed: currency routing, monthly receipts, funded-project expenses, actual payments, idempotency, accounting sync and distinct bank histories.');
 };

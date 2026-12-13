@@ -336,7 +336,7 @@ test('setup Record Payment opens a focused dialog and refreshes the project bala
  const dialog = screen.getByRole('dialog', { name: 'Record setup payment' });
  expect(dialog).toHaveFocus();
  expect(within(dialog).getByLabelText('Client payment amount')).toHaveValue(5000);
- expect(within(dialog).getByLabelText('Receiving bank account')).toHaveValue('Practice AUB');
+ expect(within(dialog).getByLabelText('Receiving bank account')).toHaveDisplayValue('Practice AUB');
  fireEvent.change(within(dialog).getByLabelText('Payment reference'), { target: { value: 'SETUP-RECEIPT' } });
  fireEvent.click(within(dialog).getByRole('button', { name: 'Save record' }));
  await screen.findByText('Payment confirmed.');
@@ -457,7 +457,33 @@ test.each(['PHP', 'USD'])('Record Payment automatically selects the designated %
  fireEvent.click(within(screen.getByRole('heading', { name: 'Setup fee / development milestones' }).closest('section')).getByRole('button', { name: 'Record Payment' }));
  const [, ,fields, initial] = openForm.mock.calls[0];
  expect(initial.accountId).toBe(currency === 'PHP' ? 'peso-bank' : 'dollar-bank');
- expect(fields.find(f => f.name === 'accountId').render().props.readOnly).toBe(true);
+ const [select] = fields.find(f => f.name === 'accountId').render(initial, jest.fn()).props.children;
+ expect(select.props.children[1].map(option => option.props.value)).toEqual([initial.accountId]);
+});
+
+test('project payment submits the selected USD bank when routing is unconfigured', async () => {
+ const accounts = [
+  { id: 'dollar-bank', name: 'USD Savings', kind: 'bank', currency: 'USD', is_active: 1 },
+  { id: 'usd-cash', name: 'Dollar cash', kind: 'cash', currency: 'USD', is_active: 1 },
+  { id: 'archived', name: 'Archived USD bank', kind: 'bank', currency: 'USD', is_active: 0 },
+  ...payload.accounts
+ ];
+ global.fetch = jest.fn(async (url, init) => ({ ok: true, json: async () => init.method === 'POST'
+  ? { message: 'Payment confirmed.' }
+  : { ...payload, accounts, bankDestinations: [], projects: [{ ...project, currency: 'USD' }] } }));
+ render(<SimpleFinanceWorkspace token="finance" section="projects" />);
+ fireEvent.click(await screen.findByRole('button', { name: 'Open Project' }));
+ const milestones = within(screen.getByRole('heading', { name: 'Setup fee / development milestones' }).closest('section'));
+ fireEvent.click(milestones.getByRole('button', { name: 'Record Payment' }));
+ const dialog = within(screen.getByRole('dialog', { name: 'Record setup payment' }));
+ const account = dialog.getByLabelText('Receiving bank account');
+ expect(account).toHaveValue('');
+ expect(within(account).getAllByRole('option').map(option => option.value)).toEqual(['', 'dollar-bank']);
+ fireEvent.change(account, { target: { value: 'dollar-bank' } });
+ fireEvent.change(dialog.getByLabelText('Payment reference'), { target: { value: 'USD-RECEIPT' } });
+ fireEvent.click(dialog.getByRole('button', { name: 'Save record' }));
+ await screen.findByText('Payment confirmed.');
+ expect(JSON.parse(fetch.mock.calls.find(([, init]) => init.method === 'POST')[1].body)).toMatchObject({ accountId: 'dollar-bank', reference: 'USD-RECEIPT' });
 });
 
 test('the combined expenses page links to the payout workflow before expense entry', async () => {

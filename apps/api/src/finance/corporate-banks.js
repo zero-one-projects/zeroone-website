@@ -15,7 +15,10 @@ async function destinations(tx) {
 async function receiving(currency, selected, tx, required = true) {
  const bank = (await destinations(tx)).find(b => b.currency === currency);
  if (!bank) {
-  if (required || !selected) D.fail(`Configure the ${labels[currency] || currency} receiving bank in Money Flow & Reports first.`);
+  if (!selected) D.fail(`Select a ${currency} receiving bank account. Add one in Money Flow & Reports if needed.`);
+  if (required && (typeof selected !== 'string' || !await D.one("SELECT id FROM finance_accounts WHERE id=:id AND currency=:currency AND kind='bank' AND is_active=1", { id: selected, currency }, tx))) {
+   D.fail(`Choose an active ${currency} bank account.`);
+  }
   return selected;
  }
  if (selected && selected !== bank.account_id) D.fail(`${currency} client payments must be received in ${labels[currency]}.`);
