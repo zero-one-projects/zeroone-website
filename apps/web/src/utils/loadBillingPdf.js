@@ -1,9 +1,10 @@
 export default async function loadBillingPdf(blob) {
-  const [{ getDocument, PDFWorker }, data] = await Promise.all([
+  const [{ getDocument, PDFWorker }, { default: createWorker }, data] = await Promise.all([
     import('pdfjs-dist'),
+    import('./createBillingPdfWorker'),
     blob.arrayBuffer()
   ]);
-  const port = new Worker(new URL('pdfjs-dist/build/pdf.worker.mjs', import.meta.url), { type: 'module' });
+  const port = createWorker();
   const worker = PDFWorker.create({ port });
   const task = getDocument({ data, worker, useWasm: false });
 
