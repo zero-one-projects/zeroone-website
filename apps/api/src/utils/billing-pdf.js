@@ -20,6 +20,7 @@ function renderBillingPdf({ reference, document: bill }) {
   const money = value => format.format(Number(value || 0));
   const amountDue = bill.amountDue ?? bill.total;
   const nonVat = isNonVatBilling(bill);
+  const hasDeduction = bill.advancePayment > 0;
   const items = (bill.items || []).filter(item =>
     bill.billingKind !== 'manual_project' || item.description !== bill.billingTypeLabel
   );
@@ -78,14 +79,16 @@ function renderBillingPdf({ reference, document: bill }) {
       }
       divider();
     }
-    heading('SUMMARY');
-    columns('Subtotal', money(bill.subtotal ?? bill.total));
+    if (!nonVat || hasDeduction) {
+      pdf.moveDown(0.35);
+      columns('Subtotal', money(bill.subtotal ?? bill.total));
+    }
     if (!nonVat) columns(`VAT (${bill.taxRate || 0}%)`, money(bill.tax));
-    if (bill.advancePayment > 0) columns('Less: Advance payment / deduction', money(-bill.advancePayment));
+    if (hasDeduction) columns('Less: Advance payment / deduction', money(-bill.advancePayment));
     pdf.moveDown(0.5);
     columns('Total Amount Due', money(amountDue), { bold: true });
     divider();
-    if (bill.advancePayment > 0 && bill.deductionNote) text(`Deduction details: ${bill.deductionNote}`);
+    if (hasDeduction && bill.deductionNote) text(`Deduction details: ${bill.deductionNote}`);
 
     heading('Payment method:');
     const instructions = billingPaymentInstructions(bill.currency, bill.paymentInstructions);
