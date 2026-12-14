@@ -36,10 +36,11 @@ async function create(input, actor) {
     if (!client) D.fail('Choose a registered client.');
     const document = createManualBillingDocument({
       clientName: client.clientName, clientEmail: client.clientEmail || '', clientAddress: client.clientAddress || '',
-      title, currency, issuedOn, dueOn: input.dueOn, notes: input.notes,
+      title, currency, issuedOn, dueOn: input.dueOn, notes: input.notes, projectFeatures: input.projectFeatures,
       items: [{ description: type.label, quantity: 1, unitPrice: amount }]
     });
-    const requestHash = documentHash({ billingType: type.id, title, currency, issuedOn, dueOn: document.dueOn, amount, notes: document.notes });
+    const scope = document.projectFeatures ? { projectFeatures: document.projectFeatures } : {};
+    const requestHash = documentHash({ billingType: type.id, title, currency, issuedOn, dueOn: document.dueOn, amount, notes: document.notes, ...scope });
     const existing = await BillingStatement.findOne({ where: { billingKey }, transaction, logging: false });
     if (existing) {
       const saved = await D.one('SELECT configuration FROM finance_projects WHERE id=:id', { id: existing.document.financeProjectId }, transaction);
@@ -56,7 +57,7 @@ async function create(input, actor) {
     const projectId = D.id();
     const configuration = {
       title, currency, developmentFee: amount, independentAgreement: true, origin: 'manual_billing',
-      manualBillingType: type.id, manualBillingTypeLabel: type.label, manualBillingRequestHash: requestHash
+      manualBillingType: type.id, manualBillingTypeLabel: type.label, manualBillingRequestHash: requestHash, ...scope
     };
     await require('../finance/service').insert('finance_projects', {
       id: projectId, client_id: client.id, document_hash: documentHash(configuration), title, model: type.model,

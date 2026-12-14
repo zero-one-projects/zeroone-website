@@ -22,7 +22,8 @@ module.exports = async ({ D, actors, api, today }) => {
   ]);
   const input = {
     clientId: client.id, title: 'Reporting improvements', amount: '4250.50',
-    currency: 'PHP', issuedOn: today, dueOn: today, requestKey: D.id()
+    currency: 'PHP', issuedOn: today, dueOn: today, requestKey: D.id(),
+    projectFeatures: [{ id: 'exports', category: 'Reports', title: 'CSV export', subFeatures: ['Date filters'], status: 'included' }]
   };
   assert.equal((await api(actors.alriza, route, { ...input, billingType: 'invalid' })).status, 400);
   assert.equal((await api(actors.alriza, route, { ...input, billingType: 'custom_upgrade', amount: '0' })).status, 400);
@@ -41,6 +42,7 @@ module.exports = async ({ D, actors, api, today }) => {
     assert.equal(saved.statement.document.clientName, client.clientName);
     assert.equal(saved.statement.document.billingTypeLabel, type.label);
     assert.equal(saved.statement.document.amountDue, 4250.50);
+    assert.deepEqual(saved.statement.document.projectFeatures[0].subFeatures, ['Date filters']);
     assert.equal(saved.statement.paidAt, null);
     assert.equal((await api(actors.alriza, route, { ...specification, amount: '1.00' })).status, 409);
 
@@ -74,6 +76,7 @@ module.exports = async ({ D, actors, api, today }) => {
       });
       assert.notEqual(reissued.id, statement.id);
       assert.equal(reissued.document.billingTypeLabel, type.label);
+      assert.deepEqual(reissued.document.projectFeatures, statement.document.projectFeatures);
       statement = reissued;
     }
 

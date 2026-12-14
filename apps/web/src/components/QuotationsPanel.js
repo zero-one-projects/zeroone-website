@@ -23,6 +23,7 @@ import QuotationHistory from './QuotationHistory';
 import SignedAgreement from './SignedAgreement';
 import { printContract } from '../utils/printContract';
 import '../quotations.css';
+import DocumentStepNavigation from './DocumentStepNavigation';
 
 const newDraft = () => ({ ...newQuotation(), quoteType: '' });
 const quotationSteps = ['Project Details', 'Scope & Features', 'Pricing & Billing', 'Terms & Contract', 'Review & Generate'];
@@ -572,7 +573,7 @@ export default function QuotationsPanel({ token, initialTab = 'create' }) {
             </section>
             <fieldset disabled={!typeChosen || contractLocked} className="grid min-w-0 gap-5 disabled:opacity-60">
             <div className="quotation-step-workspace">
-              <nav className="quotation-step-nav" aria-label="Quotation steps"><ol>{quotationSteps.map((label, index) => <li key={label}><button type="button" aria-current={step === index ? 'step' : undefined} onClick={() => selectStep(index)} className={step === index ? 'is-active' : step > index ? 'is-complete' : ''}><span className="quotation-step-number">{index + 1}</span><span>{label}</span></button></li>)}</ol></nav>
+              <DocumentStepNavigation label="Quotation steps" steps={quotationSteps} activeStep={step} onSelect={selectStep} />
               <div className="quotation-step-content">
             <section className="quotation-step" data-quotation-step="0" hidden={step !== 0} aria-labelledby="project-details">
             <h3 id="project-details" tabIndex={-1} className="scroll-mt-6 text-lg font-bold">Project Details</h3>

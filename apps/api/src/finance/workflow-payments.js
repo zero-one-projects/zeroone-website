@@ -39,7 +39,8 @@ async function bill(actor, projectId, input, existingTransaction = null) {
     if (existingLink) return BillingStatement.findByPk(existingLink.billing_id, { transaction: tx, logging: false });
     const old = await BillingStatement.findAll({ where: { clientId: p.client_id, quotationId: p.quotation_id }, transaction: tx, logging: false });
     const linkedBills = await D.rows('SELECT billing_id,project_id FROM finance_bill_project_links', {}, tx);
-    const independent = D.json(p.configuration)?.independentAgreement;
+    const configuration = D.json(p.configuration);
+    const independent = configuration?.independentAgreement;
     const existing = old.find(b => { const link = linkedBills.find(l => l.billing_id === b.id); return (link ? link.project_id === p.id : !independent && b.document.financeProjectId == null) && P.billStage(b, p) === purpose.stageKey; });
     if (existing) return existing;
     const issuedOn = C.actualDate(input.issuedOn), dueOn = D.date(input.dueOn);
@@ -53,7 +54,8 @@ async function bill(actor, projectId, input, existingTransaction = null) {
     const document = require('../utils/billing').createManualBillingDocument({ period, issuedOn, dueOn, clientName: p.clientName, clientEmail: p.clientEmail, clientAddress: p.clientAddress, title: p.title, currency: p.currency, taxRate: 0, taxTreatment: 'non_vat', paymentInstructions: p.paymentInstructions, items: [{ description: purpose.name, quantity: 1, unitPrice: D.money(remaining) }], advancePayment: 0, notes: [input.notes || '', purpose.cycle ? `Service period: ${purpose.cycle.from} to ${purpose.cycle.to}. Billing begins at official Go-Live.` : ''].filter(Boolean).join('\n') });
     Object.assign(document, { clientId: p.client_id, financeProjectId: p.id, financeStageKey: purpose.stageKey, agreedCharge: purpose.amount, billingKind: purpose.monthly ? 'monthly' : purpose.stageKey === 'setup' ? 'setup' : 'milestone', businessModel: p.group, ...(purpose.monthly ? { goLiveOn: p.goLiveOn, serviceFrom: purpose.cycle.from, serviceThrough: purpose.cycle.to, recurringKind: p.group === 'hybrid' ? 'maintenance' : 'subscription' } : purpose.id !== 'setup' ? { milestone: purpose } : {}) });
     if (p.manualBillingType) Object.assign(document, {
-      billingKind: 'manual_project', billingType: p.manualBillingType, billingTypeLabel: p.manualBillingTypeLabel
+      billingKind: 'manual_project', billingType: p.manualBillingType, billingTypeLabel: p.manualBillingTypeLabel,
+      ...(configuration?.projectFeatures ? { projectFeatures: configuration.projectFeatures } : {})
     });
     const saved = await BillingStatement.create({ clientId: p.client_id, quotationId: p.quotation_id, period, billingKey: require('crypto').createHash('sha256').update(`PROJECT:${p.id}:${purpose.stageKey}`).digest('hex'), document }, { transaction: tx, logging: false });
     await D.run('INSERT INTO finance_bill_project_links (billing_id,project_id,stage_key) VALUES (:bill,:project,:stage)', { bill: saved.id, project: p.id, stage: purpose.stageKey }, tx);

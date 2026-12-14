@@ -1,5 +1,6 @@
 const { documentHash } = require('./quotation-response');
 const { defaultPaymentInstructions } = require('./quotation-payment');
+const { validateDevelopment } = require('../../../web/src/utils/developmentTerms.mjs');
 const usdPaymentInstructions = 'Account type: Dollar Savings Account\nBank: AUB (Asia United Bank)\nAccount name: Zero One Information Technology Inc.\nAccount number: 310-19-000104-1\nSwift code: AUBKPHMM';
 function billingPaymentInstructions(currency, instructions) {
   const saved = instructions?.trim();
@@ -87,8 +88,11 @@ function createManualBillingDocument(input) {
   if (taxTreatment === 'non_vat' && taxRate !== 0) fail('Non-VAT statements cannot include VAT.');
   const taxCents = Math.round(cents * taxRate / 100);
   if (!Number.isSafeInteger(cents + taxCents) || cents <= 0 || cents + taxCents > 100000000000) fail('Enter a positive total up to 1 billion.');
+  const { projectFeatures } = validateDevelopment({ projectFeatures: input.projectFeatures });
+  if (projectFeatures?.some(feature => feature.status !== 'included')) fail('Billing scope must contain included features only.');
   return { kind: 'manual', clientName, clientCompany: text('clientCompany', 180), clientEmail: text('clientEmail', 180), clientAddress: text('clientAddress', 1000), title,
     currency, period, issuedOn, dueOn, items, subtotal: cents / 100, taxRate, tax: taxCents / 100, total: (cents + taxCents) / 100, taxTreatment, ...applyBillingDeduction(input, (cents + taxCents) / 100),
+    ...(projectFeatures?.length ? { projectFeatures } : {}),
     notes: text('notes', 5000), paymentInstructions: billingPaymentInstructions(currency, text('paymentInstructions', 5000)) };
 }
 function serializeBill(row) {

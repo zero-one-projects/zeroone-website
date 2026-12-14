@@ -196,10 +196,21 @@ test.each(['Create Billing', 'Create Manual Bill'])('%s saves a manual bill and 
     expect(screen.getByRole('option', { name: types[0].label })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Billing type'), { target: { value: types[1].id } });
     fireEvent.change(screen.getByLabelText('Project title'), { target: { value: 'Reporting export' } });
+    expect(screen.queryByRole('button', { name: /Terms & Contract/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Next: Scope & Features →' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add feature / module' }));
+    fireEvent.change(screen.getByLabelText('Sub feature', { exact: true }), { target: { value: 'CSV export' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add sub feature' }));
+    fireEvent.change(screen.getByLabelText('Sub feature 2'), { target: { value: 'Date filters' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next: Pricing & Billing →' }));
     fireEvent.change(screen.getByLabelText('Amount due'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next: Review & Generate →' }));
+    expect(screen.getByText('Date filters')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Save Bill and Project' }));
     await screen.findByText('Manual bill and project saved.');
-    expect(submitted).toMatchObject({ clientId: contact.id, billingType: types[1].id, title: 'Reporting export', amount: '1000' });
+    expect(submitted).toMatchObject({ clientId: contact.id, billingType: types[1].id, title: 'Reporting export', amount: '1000',
+      projectFeatures: [{ category: 'Admin Dashboard', title: 'CSV export', subFeatures: ['Date filters'] }]
+    });
     expect(screen.getByRole('link', { name: 'View Project' })).toHaveAttribute('href', `/admin/projects?project=${projectId}`);
   } finally {
     if (crypto) Object.defineProperty(window, 'crypto', crypto);
