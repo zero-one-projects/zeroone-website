@@ -16,7 +16,7 @@ async function removeClient(id, actor) {
       const client = await Client.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE, logging: false });
       if (!client) D.fail('Client record not found.', 404);
       const projects = await D.rows(`
-        SELECT id, quotation_id, configuration FROM finance_projects WHERE client_id=:id ORDER BY id FOR UPDATE
+        SELECT id, title, quotation_id, configuration FROM finance_projects WHERE client_id=:id ORDER BY id FOR UPDATE
       `, { id }, transaction);
 
       if (client.registration?.signedOn || client.registration?.contractFileId ||
@@ -58,11 +58,16 @@ async function removeClient(id, actor) {
         for (const table of ['finance_project_billing_schedules', 'subscription_billing_deliveries', 'project_assignments']) {
           await D.run(`DELETE FROM ${table} WHERE project_id IN (:ids)`, { ids }, transaction);
         }
+        for (const project of projects) {
+          await D.audit({ id: actor.sub }, 'project.deleted', 'project', project.id, null, {
+            title: project.title, clientName: client.clientName
+          }, 'Project removed with its client record.', transaction, project.id);
+        }
         await D.run('DELETE FROM finance_projects WHERE id IN (:ids)', { ids }, transaction);
       }
 
       await D.audit({ id: actor.sub }, 'client.deleted', 'client', id, null, {
-        clientId: id, billsRemoved: bills.length, projectsRemoved: ids.length
+        clientId: id, billsRemoved: bills.length, projectsRemoved: ids.length, projectHistoryRecorded: true
       }, 'Client deleted with linked unpaid bills and unposted projects.', transaction);
       await client.destroy({ transaction, logging: false });
       return { message: 'Client deleted.' };

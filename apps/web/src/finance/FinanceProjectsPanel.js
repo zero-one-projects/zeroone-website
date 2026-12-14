@@ -1,4 +1,5 @@
 import ProjectEditHistory from './ProjectEditHistory';
+import ProjectDeletionHistory from './ProjectDeletionHistory';
 import { useEffect, useState } from 'react';
 import { Status, Table, today } from './Forms';
 import { additionalFeatureOptions } from '../utils/projectExtras.mjs';
@@ -170,6 +171,7 @@ export default function FinanceProjectsPanel({ data, openForm, download, clientI
       ]}
       actions={p => <button onClick={() => openProject(p)}>Open Project</button>} />
     <p className="finance-attention">Projects from manual bills, registered in-person clients, and approved online agreements appear automatically. Monthly balances are separate from setup and development payments.</p>
+    {!clientId && request && <ProjectDeletionHistory request={request} revision={activityRevision} />}
   </section>;
   const serviceDates = projectServiceDates(project.group, project.goLiveOn);
   const completion = project.completion;

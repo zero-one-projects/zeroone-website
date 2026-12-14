@@ -1,3 +1,4 @@
+const D = require('./db');
 const activity = require('../utils/record-activity');
 const { additionalFeatureOptions } = require('../../../web/src/utils/projectExtras.mjs');
 const { defaultMilestones } = require('../../../web/src/utils/developmentTerms.mjs');
@@ -81,4 +82,40 @@ async function history(id, page) {
   ), { accounts: names.accounts, projectCurrency: project.currency })) };
 }
 
-module.exports = { history };
+async function deletionHistory(requestedPage) {
+  const pageSize = 10;
+  const filter = `WHERE (a.action='project.deleted' AND a.entity_kind='project')
+      OR (a.action='client.deleted' AND a.entity_kind='client'
+        AND JSON_EXTRACT(a.after_value, '$.projectHistoryRecorded') IS NULL
+        AND CAST(JSON_UNQUOTE(JSON_EXTRACT(a.after_value, '$.projectsRemoved')) AS UNSIGNED) > 0)`;
+  return D.sequelize.transaction({ readOnly: true, logging: false }, async transaction => {
+    const { count } = await D.one(`SELECT COUNT(*) AS count FROM finance_audits a ${filter}`, {}, transaction);
+    const total = Number(count);
+    const page = Math.min(Math.max(Number.parseInt(requestedPage, 10) || 1, 1), Math.max(Math.ceil(total / pageSize), 1));
+    const rows = await D.rows(`
+      SELECT CAST(a.id AS CHAR) AS id, a.created_at AS changedAt, a.action, a.after_value AS data,
+        COALESCE(u.name, CONCAT('User #', a.actor_id)) AS changedBy, c.client_name AS legacyClientName
+      FROM finance_audits a LEFT JOIN users u ON u.id=a.actor_id
+      LEFT JOIN clients c ON a.action='client.deleted' AND c.id=a.entity_id
+      ${filter}
+      ORDER BY a.created_at DESC, a.id DESC LIMIT :pageSize OFFSET :offset
+    `, { pageSize, offset: (page - 1) * pageSize }, transaction);
+    const entries = rows.map(({ id, changedAt, changedBy, action, data, legacyClientName }) => {
+      const snapshot = D.json(data);
+      const legacy = action === 'client.deleted';
+      return {
+        id, changedAt, changedBy, label: legacy ? 'Projects removed with client' : 'Project deleted',
+        details: legacy ? [
+          { label: 'Client', value: legacyClientName || 'Client unavailable' },
+          { label: 'Projects removed', value: snapshot.projectsRemoved }
+        ] : [
+          { label: 'Project', value: snapshot.title },
+          { label: 'Client', value: snapshot.clientName }
+        ]
+      };
+    });
+    return { entries, page, pageSize, total };
+  });
+}
+
+module.exports = { history, deletionHistory };

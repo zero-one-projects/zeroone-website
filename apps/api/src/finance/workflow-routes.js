@@ -22,6 +22,9 @@ const saveProject = editing => wrap(async (req, res) => {
 router.post('/projects', parseProjectContract, saveProject(false));
 router.patch('/projects/:id', parseProjectContract, saveProject(true));
 router.get('/', wrap(async (req, res) => res.json(await W.data(req.financeActor, req.query))));
+router.get('/projects/deletion-history', wrap(async (req, res) => {
+  res.json(await require('./project-activity').deletionHistory(req.query.page));
+}));
 router.get('/projects/:id/history', wrap(async (req, res) => {
   require('./entry-controls').financeActor(req.financeActor);
   res.json(await require('./project-activity').history(req.params.id, req.query.page));

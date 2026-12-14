@@ -751,6 +751,22 @@ test('the project summary shows its total approved company reserve', () => {
  expect(screen.queryByText('Agreed one-time price')).not.toBeInTheDocument();
 });
 
+test('project deletion history appears below the projects list and shows who deleted the project', async () => {
+ const entry = { id: '1', label: 'Project deleted', changedBy: 'Project Admin', changedAt: '2026-11-22T00:00:00Z',
+  details: [{ label: 'Project', value: 'Retired portal' }, { label: 'Client', value: 'Previous client' }] };
+ global.fetch = jest.fn(async url => ({ ok: true, json: async () => url.endsWith('/projects/deletion-history?page=1')
+  ? { entries: [entry], pageSize: 10, page: 1, total: 1 } : payload }));
+ render(<SimpleFinanceWorkspace token="finance" section="projects" />);
+ const table = await screen.findByRole('heading', { name: 'Client projects and systems' });
+ const history = screen.getByRole('region', { name: 'Project deletion history' });
+ expect(table.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ expect(await within(history).findByText('Retired portal')).toBeVisible();
+ expect(within(history).getByText('Project Admin')).toBeVisible();
+ expect(within(history).getByText('Nov 22, 2026, 8:00 AM Manila time')).toBeVisible();
+ expect(within(history).queryByRole('button', { name: 'Post note' })).not.toBeInTheDocument();
+ expect(within(table.closest('section')).queryByText('Retired portal')).not.toBeInTheDocument();
+});
+
 test('project edit history follows payout allocations and supports work notes', async () => {
  const history = [{ id: 1, type: 'field_changes', changedBy: 'Project Admin', changedAt: '2026-11-22T00:00:00Z',
   changes: [{ field: 'title', label: 'Project name', before: 'Old project name', after: project.title }] }];

@@ -139,10 +139,10 @@ export function ActivityFeed({ active = true, loadPage, saveNote, revision, acti
 
 
   return <>
-      <WorkNoteForm saveNote={saveNote} visibilityText={visibilityText} onPosted={() => {
+      {saveNote && <WorkNoteForm saveNote={saveNote} visibilityText={visibilityText} onPosted={() => {
         setPage(1);
         setRefresh(value => value + 1);
-      }} />
+      }} />}
 
       <ActivityList data={data} error={error} onRetry={() => setRefresh(value => value + 1)}
         activityLabel={activityLabel} emptyText={emptyText} onPageChange={setPage} token={token} />
