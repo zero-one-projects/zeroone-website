@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import DevelopmentEditor from './DevelopmentEditor';
 import DocumentStepNavigation from './DocumentStepNavigation';
 
@@ -10,18 +10,40 @@ const primary = 'admin-brand-surface rounded-lg px-5 py-3 text-sm font-bold disa
 export default function ManualProjectBillForm({ request, onGenerated, options, clientId = '' }) {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
   const [form, setForm] = useState(() => ({
-    clientId, billingType: '', title: '', projectFeatures: [], amount: '', currency: 'PHP',
+    clientId, billingType: '', projectId: '', title: '', projectFeatures: [], amount: '', currency: 'PHP',
     issuedOn: today, dueOn: today, notes: ''
   }));
   const [step, setStep] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [projectList, setProjectList] = useState(null);
+  const [projectAttempt, setProjectAttempt] = useState(0);
   const formRef = useRef(null);
   const headingId = useId();
   const requestKey = useRef(null);
   const submitting = useRef(false);
   const client = options.clients.find(item => item.id === form.clientId);
   const type = options.types.find(item => item.id === form.billingType);
+  const projectClientId = type?.requiresProject ? form.clientId : '';
+  const currentProjects = projectList?.clientId === projectClientId ? projectList : null;
+  const matchingProjects = currentProjects?.projects?.filter(item => item.model === type?.model) || [];
+  const project = matchingProjects.find(item => item.id === form.projectId);
+  const currency = project?.currency || form.currency;
+
+  useEffect(() => {
+    if (!projectClientId) return undefined;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ clientId: projectClientId });
+    request(`/manual/projects?${query}`, { signal: controller.signal })
+      .then(response => response.json())
+      .then(({ projects }) => {
+        if (!controller.signal.aborted) setProjectList({ clientId: projectClientId, projects });
+      })
+      .catch(failure => {
+        if (!controller.signal.aborted) setProjectList({ clientId: projectClientId, error: failure.message });
+      });
+    return () => controller.abort();
+  }, [projectClientId, projectAttempt, request]);
 
   function update(changes) {
     requestKey.current = null;
@@ -29,7 +51,9 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
   }
 
   function updateField(event) {
-    update({ [event.target.name]: event.target.value });
+    const { name, value } = event.target;
+    const resetProject = name === 'clientId' || name === 'billingType';
+    update({ [name]: value, ...(resetProject ? { projectId: '' } : {}) });
   }
 
   function validateBefore(next) {
@@ -65,7 +89,7 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
       requestKey.current ||= window.crypto.randomUUID();
       const response = await request('/manual', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, requestKey: requestKey.current })
+        body: JSON.stringify({ ...form, currency, requestKey: requestKey.current })
       });
       onGenerated(await response.json());
     } catch (failure) {
@@ -82,7 +106,7 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
     className="grid gap-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
     <div>
       <h3 className="text-lg font-bold">Manual bill</h3>
-      <p className="mt-2 text-sm text-slate-600">{!clientId && 'Select a client already in Client Records. '}Saving creates a one-time bill and a linked project.</p>
+      <p className="mt-2 text-sm text-slate-600">{!clientId && 'Select a client already in Client Records. '}{type?.requiresProject ? 'Saving adds a one-time bill to the selected project.' : 'Saving creates a one-time bill and a linked project.'}</p>
     </div>
     <div className="quotation-step-workspace">
       <DocumentStepNavigation label="Billing steps" steps={steps} activeStep={step} onSelect={visit} />
@@ -104,7 +128,25 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
                 {options.types.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>
             </label>
-            <label className="grid gap-2 text-sm font-bold sm:col-span-2">Project title
+            {type?.requiresProject && <div className="grid gap-2 sm:col-span-2">
+              <label className="grid gap-2 text-sm font-bold">Existing project
+                <select className={field} name="projectId" required value={form.projectId} onChange={updateField}>
+                  <option value="">Select an active project</option>
+                  {matchingProjects.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+                </select>
+              </label>
+              {!form.clientId && <p className="text-sm text-slate-600">Select a client to see their active projects.</p>}
+              {projectClientId && !currentProjects && <p role="status" className="text-sm">Loading active projects…</p>}
+              {currentProjects?.error && <p role="alert" className="text-sm text-rose-700">{currentProjects.error}
+                <button type="button" className="ml-3 underline" onClick={() => {
+                  setProjectList(null);
+                  setProjectAttempt(attempt => attempt + 1);
+                }}>Retry</button>
+              </p>}
+              {currentProjects?.projects && !matchingProjects.length &&
+                <p className="text-sm text-slate-600">This client has no active projects for this billing type.</p>}
+            </div>}
+            <label className="grid gap-2 text-sm font-bold sm:col-span-2">{type?.requiresProject ? 'Upgrade title' : 'Project title'}
               <input className={field} name="title" maxLength={180} required value={form.title} onChange={updateField} />
             </label>
           </div>
@@ -121,7 +163,7 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
               <input className={field} name="amount" type="number" min="0.01" max="100000000" step="0.01" required value={form.amount} onChange={updateField} />
             </label>
             <label className="grid gap-2 text-sm font-bold">Currency
-              <select className={field} name="currency" value={form.currency} onChange={updateField}>
+              <select className={field} name="currency" value={currency} disabled={Boolean(project)} onChange={updateField}>
                 <option value="PHP">PHP</option><option value="USD">USD</option>
               </select>
             </label>
@@ -142,8 +184,9 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
             <div><dt className="font-bold">Client / Company</dt><dd>{client?.clientName}</dd></div>
             <div><dt className="font-bold">Project title</dt><dd>{form.title}</dd></div>
             <div><dt className="font-bold">Billing type</dt><dd>{type?.label}</dd></div>
+            {project && <div><dt className="font-bold">Existing project</dt><dd>{project.title}</dd></div>}
             <div><dt className="font-bold">Amount due</dt><dd>{new Intl.NumberFormat('en-PH', {
-              style: 'currency', currency: form.currency
+              style: 'currency', currency
             }).format(Number(form.amount))}</dd></div>
             <div><dt className="font-bold">Billing issue date</dt><dd>{form.issuedOn}</dd></div>
             <div><dt className="font-bold">Payment due date</dt><dd>{form.dueOn}</dd></div>
@@ -166,7 +209,7 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
       <span aria-live="polite">Step {step + 1} of {steps.length}</span>
       {step < steps.length - 1
         ? <button type="button" className={primary} onClick={() => visit(step + 1)}>Next: {steps[step + 1]} →</button>
-        : <button type="submit" className={primary} disabled={busy}>{busy ? 'Saving…' : 'Save Bill and Project'}</button>}
+        : <button type="submit" className={primary} disabled={busy}>{busy ? 'Saving…' : type?.requiresProject ? 'Save Upgrade Bill' : 'Save Bill and Project'}</button>}
     </div>
   </form>;
 }

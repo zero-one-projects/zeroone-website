@@ -170,8 +170,8 @@ test('Create Billing requires selecting a registered company and loads its saved
 
 test.each(['Create Billing', 'Create Manual Bill'])('%s saves a manual bill and opens its project for an inactive contact-only client', async (buttonName) => {
   const types = [
-    { id: 'custom_upgrade', label: 'Custom - Upgrade Existing Application' },
-    { id: 'subscription_features', label: 'Subscription - Additional Features' }
+    { id: 'upgrade_project', label: 'Custom Development - Upgrade Existing', model: 'project', requiresProject: true },
+    { id: 'manual', label: 'Manual Billing', model: 'project', requiresProject: false }
   ];
   const contact = { id: client.id, clientName: client.clientName, clientEmail: client.clientEmail, isActive: false };
   const projectId = '12345678-1234-4234-8234-123456789012';

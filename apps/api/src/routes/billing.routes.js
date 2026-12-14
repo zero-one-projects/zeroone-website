@@ -48,10 +48,14 @@ router.get('/manual/options', async (req, res, next) => {
   try { return res.json(await require('../utils/manual-project-billing').options()); }
   catch (error) { return next(error); }
 });
+router.get('/manual/projects', async (req, res, next) => {
+  try { return res.json({ projects: await require('../utils/manual-project-billing').projects(req.query.clientId) }); }
+  catch (error) { return next(error); }
+});
 router.post('/manual', async (req, res, next) => {
   try {
-    const { statement, projectId, created } = await require('../utils/manual-project-billing').create(req.body || {}, { id: req.user.sub });
-    return res.status(created ? 201 : 200).json({ statement: serializeBill(statement), projectId, message: 'Manual bill and project saved.' });
+    const { statement, projectId, created, upgrade } = await require('../utils/manual-project-billing').create(req.body || {}, { id: req.user.sub });
+    return res.status(created ? 201 : 200).json({ statement: serializeBill(statement), projectId, message: upgrade ? 'Upgrade bill saved to the existing project.' : 'Manual bill and project saved.' });
   } catch (error) { return next(error); }
 });
 router.get('/subscriptions', async (req, res, next) => {
