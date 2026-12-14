@@ -20,6 +20,9 @@ function renderBillingPdf({ reference, document: bill }) {
   const money = value => format.format(Number(value || 0));
   const amountDue = bill.amountDue ?? bill.total;
   const nonVat = isNonVatBilling(bill);
+  const items = (bill.items || []).filter(item =>
+    bill.billingKind !== 'manual_project' || item.description !== bill.billingTypeLabel
+  );
 
   return renderSalesDocumentPdf({
     reference: 'Billing number ' + reference, title: 'Billing Statement', pdfTitle: reference,
@@ -30,8 +33,6 @@ function renderBillingPdf({ reference, document: bill }) {
     dates: ['Issue date ' + date(bill.issuedOn), 'Due date ' + date(bill.dueOn)]
   }, ({ pdf, text, heading, scope, divider, columns }) => {
     pdf.moveDown(0.5);
-    columns('Amount due:', money(amountDue), { bold: true });
-    heading('Items');
     text(bill.title);
     text(bill.rateQuotationReference && `Agreed rate: ${bill.rateQuotationReference} · Effective ${bill.rateEffectiveOn}`);
 
@@ -58,21 +59,25 @@ function renderBillingPdf({ reference, document: bill }) {
       pdf.x = left;
     }
 
-    pdf.moveDown(0.45);
-    divider();
-    pdf.moveDown(0.35);
-    itemRow(['Description', 'Quantity', 'Unit price', ...(!nonVat ? ['Tax'] : []), 'Amount'], true);
-    divider();
-    if (bill.projectFeatures?.length) {
+    if (items.length || bill.projectFeatures?.length) {
+      pdf.moveDown(0.45);
+      divider();
       pdf.moveDown(0.35);
-      scope(bill.projectFeatures);
+      const labels = ['Description'];
+      if (items.length) labels.push('Quantity', 'Unit price', ...(!nonVat ? ['Tax'] : []), 'Amount');
+      itemRow(labels, true);
+      divider();
+      if (bill.projectFeatures?.length) {
+        pdf.moveDown(0.35);
+        scope(bill.projectFeatures);
+      }
+      pdf.moveDown(0.35);
+      for (const item of items) {
+        itemRow([item.description, item.quantity, money(item.unitPrice), ...(!nonVat ? [`${bill.taxRate || 0}%`] : []),
+          money(item.amount ?? Number(item.quantity) * Number(item.unitPrice))]);
+      }
+      divider();
     }
-    pdf.moveDown(0.35);
-    for (const item of bill.items || []) {
-      itemRow([item.description, item.quantity, money(item.unitPrice), ...(!nonVat ? [`${bill.taxRate || 0}%`] : []),
-        money(item.amount ?? Number(item.quantity) * Number(item.unitPrice))]);
-    }
-    divider();
     heading('SUMMARY');
     columns('Subtotal', money(bill.subtotal ?? bill.total));
     if (!nonVat) columns(`VAT (${bill.taxRate || 0}%)`, money(bill.tax));
