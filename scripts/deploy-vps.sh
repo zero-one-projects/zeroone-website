@@ -66,5 +66,7 @@ ensureDefaults().then(banks => {
 }).finally(() => sequelize.close());
 NODE
 
+compose exec -T -e WORKSPACE_MODE=live api node src/scripts/remove-selected-overdue-bills.js
+
 compose up -d --wait --wait-timeout 240 --remove-orphans web
 compose ps
