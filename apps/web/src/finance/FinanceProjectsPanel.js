@@ -132,7 +132,45 @@ export default function FinanceProjectsPanel({ data, openForm, download, clientI
     ], { stageKey: milestone.stageKey, sourceKeys: [], deductions: [], shares: { ...shares }, shareRevision: data.payoutSettings?.revision });
   }
   function send(bill, p) { openForm('Send billing to client', `/api/admin/billing/${bill.id}/send`, [F('recipient', 'Client email', 'email'), F('cc', 'CC (optional)', 'text', { required: false }), F('note', 'Email note (optional)', 'textarea', { required: false })], { recipient: p.clientEmail, cc: '', note: '', previousSentAt: bill.emailSentAt || null }); }
-  if (!project) return <section className="finance-card">{editDialog}{createProject && <div className="finance-actions"><button type="button" className="finance-primary admin-brand-surface" onClick={() => setAdding(true)}>Add Project</button></div>}{adding && <AddProjectDialog request={request} onSave={createProject} clientId={clientId} onClose={id => { setAdding(false); if (id) { setSelected(''); setSearch(''); setStatus('active'); } }} />}<div className="finance-filters"><label>Search client or system<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label><label>Project status<select value={status} onChange={e => setStatus(e.target.value)}><option value="active">Active</option><option value="all">All records</option><option value="closed">Inactive / closed</option></select></label></div><Table title="Client projects and systems" rows={all.filter(p => (status === 'all' || (status === 'active' ? p.active : !p.active)) && `${p.clientName} ${p.title}`.toLowerCase().includes(search.toLowerCase()))} columns={[{ key: 'clientName', label: 'Client' }, { key: 'title', label: 'System / project' }, { key: 'origin', label: 'Registered', render: p => p.manualBillingTypeLabel || registrationLabel(p.origin) }, { key: 'total', label: 'Agreed one-time price', render: p => Number(p.total) > 0 ? money(p.total, p.currency) : 'Needs setup' }, { key: 'received', label: 'One-time paid', render: p => money(p.received, p.currency) }, { key: 'remaining', label: 'One-time balance', render: p => p.balanceNeedsReview ? 'Needs review' : money(p.remaining, p.currency) }, { key: 'monthlyOutstanding', label: 'Monthly pending', render: p => money(p.monthlyOutstanding, p.currency) }]} actions={p => <button onClick={() => openProject(p)}>Open Project</button>} /><p className="finance-attention">Projects from manual bills, registered in-person clients, and approved online agreements appear automatically. Monthly balances are separate from setup and development payments.</p></section>;
+  if (!project) return <section className="finance-card finance-project-list">
+    {editDialog}
+    {createProject && <div className="finance-actions">
+      <button type="button" className="finance-primary admin-brand-surface" onClick={() => setAdding(true)}>Add Project</button>
+    </div>}
+    {adding && <AddProjectDialog request={request} onSave={createProject} clientId={clientId} onClose={id => {
+      setAdding(false);
+      if (id) {
+        setSelected('');
+        setSearch('');
+        setStatus('active');
+      }
+    }} />}
+    <div className="finance-filters">
+      <label>Search client or system
+        <input type="search" value={search} onChange={e => setSearch(e.target.value)} />
+      </label>
+      <label>Project status
+        <select value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="active">Active</option>
+          <option value="all">All records</option>
+          <option value="closed">Inactive / closed</option>
+        </select>
+      </label>
+    </div>
+    <Table title="Client projects and systems"
+      rows={all.filter(p => (status === 'all' || (status === 'active' ? p.active : !p.active)) && `${p.clientName} ${p.title}`.toLowerCase().includes(search.toLowerCase()))}
+      columns={[
+        { key: 'clientName', label: 'Client' },
+        { key: 'title', label: 'System / project' },
+        { key: 'origin', label: 'Registered', render: p => p.manualBillingTypeLabel || registrationLabel(p.origin) },
+        { key: 'total', label: 'Agreed one-time price', render: p => Number(p.total) > 0 ? money(p.total, p.currency) : 'Needs setup' },
+        { key: 'received', label: 'One-time paid', render: p => money(p.received, p.currency) },
+        { key: 'remaining', label: 'One-time balance', render: p => p.balanceNeedsReview ? 'Needs review' : money(p.remaining, p.currency) },
+        { key: 'monthlyOutstanding', label: 'Monthly pending', render: p => money(p.monthlyOutstanding, p.currency) }
+      ]}
+      actions={p => <button onClick={() => openProject(p)}>Open Project</button>} />
+    <p className="finance-attention">Projects from manual bills, registered in-person clients, and approved online agreements appear automatically. Monthly balances are separate from setup and development payments.</p>
+  </section>;
   const serviceDates = projectServiceDates(project.group, project.goLiveOn);
   const completion = project.completion;
   function markCompleted() {

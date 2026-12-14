@@ -18,6 +18,12 @@
 .admin-sidebar-group-links .sidebar-submenu-icon{width:18px;height:18px;flex-shrink:0}
 .admin-theme .admin-sidebar-group-links[hidden]{display:none}
 .admin-theme .sidebar-navigation-group{gap:0}.admin-sidebar-group-heading .sidebar-group-icon svg{stroke-width:1.8}
+.finance-project-list { display: grid; gap: 20px; }
+.finance-project-list > .finance-filters :is(input, select) { min-height: 42px; }
+@media (max-width: 550px) {
+  .finance-project-list { gap: 16px; }
+  .finance-project-list > .finance-filters { grid-template-columns: minmax(0, 1fr); }
+}
 .workflow-project { display: grid; gap: 24px; }
 .workflow-project > .finance-actions { align-items: center; }
 .workflow-project-heading { display: grid; gap: 6px; min-width: 0; }
