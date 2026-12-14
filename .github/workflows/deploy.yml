@@ -8,7 +8,8 @@ on:
 
 concurrency:
   group: production-deploy
-  cancel-in-progress: false
+  # Supersede the cleanup release whose transfer stalled before remote execution.
+  cancel-in-progress: ${{ github.event.before == '78f40ea61978b9177f5e76e24a5d1f13dba0d5c6' }}
 
 jobs:
   deploy:
@@ -76,6 +77,7 @@ jobs:
             -czf "$RUNNER_TEMP/zeroone-release.tar.gz" .
 
       - name: Upload release
+        timeout-minutes: 4
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
@@ -83,9 +85,11 @@ jobs:
           VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
         run: |
           APP_DIR="${VPS_APP_DIR:-/opt/zeroone-website}"
-          ssh -i ~/.ssh/zeroone_vps -o StrictHostKeyChecking=accept-new -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST" "mkdir -p '$APP_DIR'"
-          scp -i ~/.ssh/zeroone_vps -o StrictHostKeyChecking=accept-new -P "${VPS_PORT:-22}" "$RUNNER_TEMP/zeroone-release.tar.gz" "$VPS_USER@$VPS_HOST:/tmp/zeroone-release.tar.gz"
-          ssh -i ~/.ssh/zeroone_vps -o StrictHostKeyChecking=accept-new -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST" "tar -xzf /tmp/zeroone-release.tar.gz -C '$APP_DIR' && rm /tmp/zeroone-release.tar.gz"
+          release="/tmp/zeroone-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.gz"
+          upload_options=(-i "$HOME/.ssh/zeroone_vps" -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+          ssh "${upload_options[@]}" -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST" "mkdir -p '$APP_DIR'"
+          scp "${upload_options[@]}" -P "${VPS_PORT:-22}" "$RUNNER_TEMP/zeroone-release.tar.gz" "$VPS_USER@$VPS_HOST:$release"
+          ssh "${upload_options[@]}" -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST" "tar -xzf '$release' -C '$APP_DIR' && rm '$release'"
 
       - name: Start Docker stack
         env:
