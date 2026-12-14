@@ -1,10 +1,13 @@
 const path = require('node:path');
 const PDFDocument = require('pdfkit');
 
-function renderSalesDocumentPdf({ reference, title, pdfTitle, email, dates, recipient, recipientHeading, currency, arranged = false, project }, draw) {
+function renderSalesDocumentPdf({
+  reference, title, pdfTitle, email, dates, recipient, recipientHeading, currency,
+  arranged = false, issuer, footer
+}, draw) {
   return new Promise((resolve, reject) => {
     const pdf = new PDFDocument({
-      size: 'A4', margin: 42, info: { Title: pdfTitle, Author: 'Zero One Information Technology Inc.' }
+      size: 'A4', margin: 42, bufferPages: Boolean(footer), info: { Title: pdfTitle, Author: 'Zero One Information Technology Inc.' }
     });
     const chunks = [];
     pdf.on('data', chunk => chunks.push(chunk));
@@ -72,10 +75,11 @@ function renderSalesDocumentPdf({ reference, title, pdfTitle, email, dates, reci
         pdf.x = left;
       }
       pdf.y = 96;
-      text('Zero One Information Technology Inc.', { bold: true });
-      text('Zone 12, Alta Tierra, Tiguma, Pagadian City');
-      text(email + ' | +63 919 079 7137');
-      text('TIN & Branch Code 801-375-987-00000');
+      const issuerLines = issuer || [
+        'Zero One Information Technology Inc.', 'Zone 12, Alta Tierra, Tiguma, Pagadian City',
+        email + ' | +63 919 079 7137', 'TIN & Branch Code 801-375-987-00000'
+      ];
+      issuerLines.forEach((line, index) => text(line, { bold: index === 0 }));
       if (!arranged) {
         pdf.moveDown();
         text(title, { bold: true, size: 24, color: '#514568' });
@@ -84,12 +88,23 @@ function renderSalesDocumentPdf({ reference, title, pdfTitle, email, dates, reci
       }
       heading(recipientHeading);
       if (arranged) {
-        columns(recipient.filter(Boolean).join('\n'), project && 'Project: ' + project, { fraction: 0.52 });
+        text(recipient.filter(Boolean).join('\n'), { width: width * 0.52 });
       } else {
         recipient.forEach(value => text(value));
       }
 
       draw({ pdf, text, heading, row, money, scope, divider, columns });
+      if (footer) {
+        const { start, count } = pdf.bufferedPageRange();
+        for (let index = 0; index < count; index++) {
+          pdf.switchToPage(start + index);
+          pdf.page.margins.bottom = 0;
+          const y = pdf.page.height - 25;
+          pdf.font('Body').fontSize(7).fillColor('#72788B');
+          pdf.text(footer, left, y, { width: width / 2 });
+          pdf.text(`${index + 1} / ${count}`, left + width / 2, y, { width: width / 2, align: 'right' });
+        }
+      }
       pdf.end();
     } catch (error) {
       pdf.destroy();

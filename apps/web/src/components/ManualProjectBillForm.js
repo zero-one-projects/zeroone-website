@@ -80,7 +80,10 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
 
   return <form ref={formRef} onSubmit={save} noValidate aria-label="Manual bill"
     className="grid gap-5 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-    <h3 className="text-lg font-bold">Manual bill</h3>
+    <div>
+      <h3 className="text-lg font-bold">Manual bill</h3>
+      <p className="mt-2 text-sm text-slate-600">{!clientId && 'Select a client already in Client Records. '}Saving creates a one-time bill and a linked project.</p>
+    </div>
     <div className="quotation-step-workspace">
       <DocumentStepNavigation label="Billing steps" steps={steps} activeStep={step} onSelect={visit} />
       <fieldset disabled={busy} className="quotation-step-content">
@@ -137,13 +140,13 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
           <h3 id={headingId + '-review'} tabIndex={-1} className="font-bold">Review &amp; Generate</h3>
           <dl className="grid gap-4 rounded-lg bg-slate-50 p-4 text-sm sm:grid-cols-2">
             <div><dt className="font-bold">Client / Company</dt><dd>{client?.clientName}</dd></div>
-            <div><dt className="font-bold">Project</dt><dd>{form.title}</dd></div>
+            <div><dt className="font-bold">Project title</dt><dd>{form.title}</dd></div>
             <div><dt className="font-bold">Billing type</dt><dd>{type?.label}</dd></div>
-            <div><dt className="font-bold">One-time amount due</dt><dd>{new Intl.NumberFormat('en-PH', {
+            <div><dt className="font-bold">Amount due</dt><dd>{new Intl.NumberFormat('en-PH', {
               style: 'currency', currency: form.currency
             }).format(Number(form.amount))}</dd></div>
-            <div><dt className="font-bold">Issue date</dt><dd>{form.issuedOn}</dd></div>
-            <div><dt className="font-bold">Due date</dt><dd>{form.dueOn}</dd></div>
+            <div><dt className="font-bold">Billing issue date</dt><dd>{form.issuedOn}</dd></div>
+            <div><dt className="font-bold">Payment due date</dt><dd>{form.dueOn}</dd></div>
           </dl>
           {!!form.projectFeatures.length && <section className="text-sm">
             <h4 className="font-bold">Features &amp; Scope of Work</h4>
@@ -154,7 +157,6 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
             </li>)}</ul>
           </section>}
           {form.notes && <p className="whitespace-pre-wrap text-sm"><strong>Billing notes</strong><br />{form.notes}</p>}
-          <p className="text-sm text-slate-600">Saving creates a one-time bill and a linked project.</p>
         </section>
       </fieldset>
     </div>

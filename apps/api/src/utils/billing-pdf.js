@@ -1,42 +1,90 @@
 const { isNonVatBilling, nonVatBillingNote, billingPaymentInstructions } = require('./billing');
 const { renderSalesDocumentPdf } = require('./sales-document-pdf');
 
+const paymentLabels = {
+  bank: 'Bank Name:',
+  'bank name': 'Bank Name:',
+  'account type': 'Account Type:',
+  'account name': 'Account Name:',
+  'account number': 'Account Number:',
+  'swift code': 'Swift Code:'
+};
+
 function renderBillingPdf({ reference, document: bill }) {
+  const date = value => value ? new Date(`${value}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC'
+  }) : '—';
+  const format = new Intl.NumberFormat('en-PH', {
+    style: 'currency', currency: bill.currency || 'PHP', minimumFractionDigits: 2, maximumFractionDigits: 2
+  });
+  const money = value => format.format(Number(value || 0));
+  const amountDue = bill.amountDue ?? bill.total;
+  const nonVat = isNonVatBilling(bill);
+
   return renderSalesDocumentPdf({
-    reference, title: 'BILLING STATEMENT', pdfTitle: reference, currency: bill.currency,
-    email: 'billing@zerooneitinc.com', recipientHeading: 'Bill to', arranged: true, project: bill.title,
+    reference: 'Billing number ' + reference, title: 'Billing Statement', pdfTitle: reference,
+    issuer: ['From', 'ZeroOne IT Inc.', 'Zone 12, Alta Tierra Tiguma, Pagadian City',
+      '0919-079-7137', 'billing@zerooneitinc.com', 'TIN 801-375-987-00000'],
+    recipientHeading: 'Bill To', arranged: true, footer: 'zerooneitinc.com',
     recipient: [bill.clientName, bill.clientCompany, bill.clientAddress, bill.clientEmail],
-    dates: [bill.issuedOn && 'Issued ' + bill.issuedOn, bill.dueOn && 'Due ' + bill.dueOn]
-  }, ({ pdf, text, heading, money, scope, divider, columns }) => {
-    text(bill.period && 'Billing period: ' + bill.period);
+    dates: ['Issue date ' + date(bill.issuedOn), 'Due date ' + date(bill.dueOn)]
+  }, ({ pdf, text, heading, scope, divider, columns }) => {
+    pdf.moveDown(0.5);
+    columns('Amount due:', money(amountDue), { bold: true });
+    heading('Items');
+    text(bill.title);
     text(bill.rateQuotationReference && `Agreed rate: ${bill.rateQuotationReference} · Effective ${bill.rateEffectiveOn}`);
-    pdf.moveDown(0.8);
+
+    const left = pdf.page.margins.left;
+    const width = pdf.page.width - left - pdf.page.margins.right;
+    const fractions = nonVat ? [0.51, 0.12, 0.18, 0.19] : [0.44, 0.12, 0.16, 0.09, 0.19];
+    const cellWidths = fractions.map(fraction => width * fraction);
+    function itemRow([description, ...values], bold = false) {
+      if (pdf.y > pdf.page.height - 76) pdf.addPage();
+      const page = pdf.page, y = pdf.y;
+      let x = left + cellWidths[0], bottom = y;
+      values.forEach((value, index) => {
+        const cellWidth = cellWidths[index + 1];
+        pdf.x = x;
+        pdf.y = y;
+        text(String(value ?? ''), { bold, align: 'right', size: 10, width: cellWidth - 5 });
+        x += cellWidth;
+        bottom = Math.max(bottom, pdf.y);
+      });
+      pdf.x = left;
+      pdf.y = y;
+      text(description, { bold, size: 10, width: cellWidths[0] - 7 });
+      if (pdf.page === page) pdf.y = Math.max(pdf.y, bottom);
+      pdf.x = left;
+    }
+
+    pdf.moveDown(0.45);
     divider();
-    pdf.moveDown(0.4);
-    columns('Description', 'Amount', { bold: true });
+    pdf.moveDown(0.35);
+    itemRow(['Description', 'Quantity', 'Unit price', ...(!nonVat ? ['Tax'] : []), 'Amount'], true);
     divider();
     scope(bill.projectFeatures || []);
     pdf.moveDown(0.35);
     for (const item of bill.items || []) {
-      const amount = item.amount ?? Number(item.quantity) * Number(item.unitPrice);
-      const description = item.quantity === 1 ? item.description : `${item.description} (${item.quantity} × ${money(item.unitPrice)})`;
-      columns(description, money(amount));
+      itemRow([item.description, item.quantity, money(item.unitPrice), ...(!nonVat ? [`${bill.taxRate || 0}%`] : []),
+        money(item.amount ?? Number(item.quantity) * Number(item.unitPrice))]);
     }
     divider();
-    pdf.moveDown(0.35);
+    heading('SUMMARY');
     columns('Subtotal', money(bill.subtotal ?? bill.total));
-    const nonVat = isNonVatBilling(bill);
     if (!nonVat) columns(`VAT (${bill.taxRate || 0}%)`, money(bill.tax));
-    if (bill.advancePayment > 0) {
-      columns('Less: Advance payment / deduction', money(-bill.advancePayment));
-      text(bill.deductionNote);
-    }
+    if (bill.advancePayment > 0) columns('Less: Advance payment / deduction', money(-bill.advancePayment));
     pdf.moveDown(0.5);
-    columns('Total amount due', money(bill.amountDue ?? bill.total), { bold: true });
+    columns('Total Amount Due', money(amountDue), { bold: true });
     divider();
+    if (bill.advancePayment > 0 && bill.deductionNote) text(`Deduction details: ${bill.deductionNote}`);
 
-    heading('Payment instructions');
-    text(billingPaymentInstructions(bill.currency, bill.paymentInstructions));
+    heading('Payment method:');
+    const instructions = billingPaymentInstructions(bill.currency, bill.paymentInstructions);
+    for (const line of instructions.split('\n')) {
+      const match = line.match(/^(Bank(?: name)?|Account type|Account name|Account number|Swift code)\s*:\s*(.*)$/i);
+      text(match ? `${paymentLabels[match[1].toLowerCase()]} ${match[2]}` : line, { size: 10 });
+    }
     if (bill.notes) {
       heading('Notes');
       text(bill.notes);
@@ -44,12 +92,12 @@ function renderBillingPdf({ reference, document: bill }) {
     pdf.moveDown();
     if (bill.billingKind === 'monthly' || bill.kind !== 'manual') {
       text(bill.recurringKind === 'maintenance'
-        ? 'This statement covers the monthly maintenance charge. Development, hardware, and other one-time charges are excluded.'
-        : 'This statement covers the monthly subscription charge. Setup fees and additional one-time features are excluded.', { size: 9 });
+        ? 'This statement covers the full monthly maintenance charge. Development, hardware and other one-time charges are excluded.'
+        : 'This statement covers the full monthly recurring subscription charge. Setup fees and additional one-time features are excluded.', { size: 8 });
     }
-    text('Please send payment confirmation or billing questions to billing@zerooneitinc.com.', { size: 9 });
-    if (nonVat) text(nonVatBillingNote, { size: 9 });
-    text('This billing statement is not proof of payment.', { size: 9 });
+    text('Please send payment confirmation or billing questions to billing@zerooneitinc.com.', { size: 8 });
+    if (nonVat) text(nonVatBillingNote, { size: 8 });
+    text('This billing statement is not proof of payment.', { size: 8 });
   });
 }
 
