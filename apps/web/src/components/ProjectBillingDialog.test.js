@@ -13,14 +13,18 @@ function setup(result = context, fail = false, fromProjects = false) {
  } else {
   window.history.replaceState({}, '', '/admin/billing?project=project-one&stage=setup');
  }
+ let bills = result.statement ? [result.statement] : [];
  global.fetch = jest.fn(async (url, options = {}) => {
   if (url.includes('/billing-context?')) return fail ? { ok: false, json: async () => ({ message: 'Project not found.' }) } : ok(result);
   if (options.method === 'PATCH') return ok({
    schedule: { ...result.billingSchedule, ...JSON.parse(options.body) }, message: 'Automatic billing schedule saved.'
   });
   if (url.endsWith('/billing/91/send') && options.method === 'POST') return ok({ statement, message: 'Billing statement submitted.' });
-  if (options.method === 'POST') return ok({ statement, message: 'Project billing saved.' });
-  return ok(url.endsWith('/clients') ? { clients: [] } : { statements: [], total: 0 });
+  if (options.method === 'POST') {
+   bills = [statement];
+   return ok({ statement, message: 'Project billing saved.' });
+  }
+  return ok(url.endsWith('/clients') ? { clients: [] } : { statements: bills, total: bills.length });
  });
  render(<BillingPanel token="finance" />);
 }
@@ -38,7 +42,8 @@ test('Billing opens the project billing popup and saves using the selected proje
  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
  expect(window.location.pathname).toBe('/admin/billing');
  expect(new URLSearchParams(window.location.search).has('project')).toBe(false);
- expect(screen.getByRole('button', { name: 'Download Latest Bill' })).toBeInTheDocument();
+ expect(await screen.findByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
+ expect(screen.queryByRole('button', { name: 'Download Latest Bill' })).not.toBeInTheDocument();
  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/workspace/projects/project-one/bills'), expect.objectContaining({ method: 'POST', body: expect.stringContaining('"stageKey":"setup"') }));
  await waitFor(() => expect(screen.queryByText('Loading billing…')).not.toBeInTheDocument());
 });
@@ -60,7 +65,7 @@ test('an existing project statement is opened without creating another statement
  const dialog = screen.getByRole('dialog');
  fireEvent.click(await within(dialog).findByRole('button', { name: 'Open Existing Statement' }));
  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
- expect(screen.getByText(statement.reference)).toBeInTheDocument();
+ expect(await screen.findByText(statement.reference)).toBeInTheDocument();
  expect(fetch.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
  await waitFor(() => expect(screen.queryByText('Loading billing…')).not.toBeInTheDocument());
 });
@@ -95,7 +100,7 @@ test('sending a statement opened from Projects closes the dialog and returns to 
  const billingDialog = screen.getByRole('dialog', { name: 'Generate billing statement' });
  fireEvent.click(await within(billingDialog).findByRole('button', { name: 'Open Existing Statement' }));
  expect(window.location.pathname).toBe('/admin/billing');
- fireEvent.click(screen.getByRole('button', { name: 'Send to Client' }));
+ fireEvent.click(await screen.findByRole('button', { name: 'Send to Client' }));
  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send Email' }));
  await waitFor(() => expect(window.location.pathname).toBe('/admin/projects'));
  expect(window.location.search).toBe('?project=project-one');

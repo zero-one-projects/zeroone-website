@@ -177,16 +177,17 @@ test.each(['Create Billing', 'Create Manual Bill'])('%s saves a manual bill and 
   const projectId = '12345678-1234-4234-8234-123456789012';
   const crypto = Object.getOwnPropertyDescriptor(window, 'crypto');
   Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: () => projectId } });
-  let submitted;
+  let submitted, statement;
   global.fetch = jest.fn(async (url, options) => {
     if (url.endsWith('/manual/options')) return respond({ clients: [contact], types });
     if (url.endsWith('/manual')) {
       submitted = JSON.parse(options.body);
-      return respond({ statement: { id: 44, reference: 'BILL-44', period: '2026-12', document: {
+      statement = { id: 44, reference: 'BILL-44', clientId: contact.id, period: '2026-12', document: {
         billingType: submitted.billingType, financeProjectId: projectId, amountDue: 1000, currency: 'PHP'
-      } }, projectId, message: 'Manual bill and project saved.' });
+      } };
+      return respond({ statement, projectId, message: 'Manual bill and project saved.' });
     }
-    return respond({ clients: [], statements: [], total: 0 });
+    return respond({ clients: [], statements: statement ? [statement] : [], total: statement ? 1 : 0 });
   });
   try {
     render(<BillingPanel token="test-admin" canViewProjects />);
@@ -211,7 +212,10 @@ test.each(['Create Billing', 'Create Manual Bill'])('%s saves a manual bill and 
     expect(submitted).toMatchObject({ clientId: contact.id, billingType: types[1].id, title: 'Reporting export', amount: '1000',
       projectFeatures: [{ category: 'Admin Dashboard', title: 'CSV export', subFeatures: ['Date filters'] }]
     });
-    expect(screen.getByRole('link', { name: 'View Project' })).toHaveAttribute('href', `/admin/projects?project=${projectId}`);
+    expect(await screen.findByRole('link', { name: 'View Project' })).toHaveAttribute('href', `/admin/projects?project=${projectId}`);
+    expect(screen.getAllByRole('button', { name: 'Copy Client Link' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Send to Client' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Preview Latest Bill' })).not.toBeInTheDocument();
   } finally {
     if (crypto) Object.defineProperty(window, 'crypto', crypto);
     else delete window.crypto;
