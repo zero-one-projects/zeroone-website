@@ -168,18 +168,20 @@ test('Create Billing requires selecting a registered company and loads its saved
  expect(sent).not.toHaveProperty('clientName');
 });
 
-test.each(['Create Billing', 'Create Manual Bill'])('%s saves a manual bill and opens its project for an inactive contact-only client', async (buttonName) => {
+test.each([false, true])('Create Billing saves a manual bill with standard billing eligibility %s', async (standardEligible) => {
   const types = [
     { id: 'upgrade_project', label: 'Custom Development - Upgrade Existing', model: 'project', requiresProject: true },
     { id: 'manual', label: 'Manual Billing', model: 'project', requiresProject: false }
   ];
-  const contact = { id: client.id, clientName: client.clientName, clientEmail: client.clientEmail, isActive: false };
+  const contact = { id: client.id, clientName: client.clientName, clientEmail: client.clientEmail, isActive: standardEligible };
   const projectId = '12345678-1234-4234-8234-123456789012';
   const crypto = Object.getOwnPropertyDescriptor(window, 'crypto');
   Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: () => projectId } });
   let submitted, statement;
   global.fetch = jest.fn(async (url, options) => {
     if (url.endsWith('/manual/options')) return respond({ clients: [contact], types });
+    if (url.endsWith('/clients')) return respond({ clients: standardEligible ? [client] : [] });
+    if (url.includes(`/clients/${contact.id}?`)) return respond({ client: { ...client, registered: true }, billingSources: [] });
     if (url.endsWith('/manual')) {
       submitted = JSON.parse(options.body);
       statement = { id: 44, reference: 'BILL-44', clientId: contact.id, period: '2026-12', document: {
@@ -191,9 +193,14 @@ test.each(['Create Billing', 'Create Manual Bill'])('%s saves a manual bill and 
   });
   try {
     render(<BillingPanel token="test-admin" canViewProjects />);
-    fireEvent.click(screen.getByRole('button', { name: buttonName }));
-    await screen.findByRole('option', { name: /Inactive/ });
+    expect(screen.queryByRole('button', { name: 'Create Manual Bill' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create Billing' }));
+    await screen.findByRole('option', { name: new RegExp(contact.clientEmail) });
     fireEvent.change(screen.getByLabelText('Client / Company'), { target: { value: contact.id } });
+    if (standardEligible) {
+      fireEvent.change(await screen.findByLabelText('Billing method'), { target: { value: 'manual' } });
+    }
+    expect(screen.getByRole('form', { name: 'Manual bill' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: types[0].label })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Billing type'), { target: { value: types[1].id } });
     fireEvent.change(screen.getByLabelText('Project title'), { target: { value: 'Reporting export' } });
