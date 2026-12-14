@@ -8,8 +8,7 @@ on:
 
 concurrency:
   group: production-deploy
-  # Supersede the cleanup release whose transfer stalled before remote execution.
-  cancel-in-progress: ${{ github.event.before == '78f40ea61978b9177f5e76e24a5d1f13dba0d5c6' }}
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -86,8 +85,11 @@ jobs:
         run: |
           APP_DIR="${VPS_APP_DIR:-/opt/zeroone-website}"
           release="/tmp/zeroone-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.gz"
-          upload_options=(-i "$HOME/.ssh/zeroone_vps" -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
-          ssh "${upload_options[@]}" -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST" "mkdir -p '$APP_DIR'"
+          upload_options=(-i "$HOME/.ssh/zeroone_vps" -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+          if ! ssh "${upload_options[@]}" -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST" "mkdir -p '$APP_DIR'"; then
+            echo '::error::Could not prepare the release directory over VPS SSH. The production cleanup has not started.'
+            exit 1
+          fi
           scp "${upload_options[@]}" -P "${VPS_PORT:-22}" "$RUNNER_TEMP/zeroone-release.tar.gz" "$VPS_USER@$VPS_HOST:$release"
           ssh "${upload_options[@]}" -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST" "tar -xzf '$release' -C '$APP_DIR' && rm '$release'"
 
