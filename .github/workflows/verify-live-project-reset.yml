@@ -1,4 +1,4 @@
-name: Verify live project reset
+name: Verify live client and billing reset
 on:
   push:
     branches: [verify-live-project-reset]
@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Read project status from the running production API database
+      - name: Read client and billing status from the running production API database
         id: database
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -30,13 +30,15 @@ jobs:
           async function check() {
             const [result] = await sequelize.query(`
               SELECT DATABASE() LIKE '%fresh_20261215' AS fresh,
-                (SELECT COUNT(*) FROM finance_projects) AS total,
-                (SELECT COUNT(*) FROM finance_projects p INNER JOIN clients c ON p.client_id=c.id
-                 WHERE (c.client_name='For Test only' AND p.title IN ('Project test title','Test Billing','test'))
-                    OR (c.client_name='Vacanze Italiane - Italian Holidays'
-                        AND p.title='Vacanze Italiane - Italian Holidays Travel and Tours')) AS matching
+                (SELECT COUNT(*) FROM clients WHERE deleted_at IS NULL) AS clients,
+                (SELECT COUNT(*) FROM billing_statements) AS bills,
+                (SELECT COUNT(*) FROM quotations WHERE deleted_at IS NULL) AS quotes,
+                (SELECT COUNT(*) FROM clients WHERE deleted_at IS NULL
+                  AND client_name IN ('For Test only','Vacanze Italiane - Italian Holidays')) AS matching,
+                (SELECT COUNT(*) FROM billing_statements WHERE id=9
+                  AND JSON_UNQUOTE(JSON_EXTRACT(document, '$.title'))='Project test title') AS testBill
             `, { type: QueryTypes.SELECT, logging: false });
-            console.log([result.fresh, result.total, result.matching].join(' '));
+            console.log([result.fresh, result.clients, result.bills, result.quotes, result.matching, result.testBill].join(' '));
           }
           check().catch(error => {
             console.error(error.original?.code || error.name);
@@ -44,16 +46,20 @@ jobs:
           }).finally(() => sequelize.close());
           NODE
           )
-          read -r fresh total matching <<< "$(printf '%s\n' "$result" | tail -n 1)"
-          [[ "$fresh" =~ ^[01]$ && "$total" =~ ^[0-9]+$ && "$matching" =~ ^[0-9]+$ ]]
-          printf 'fresh=%s\ntotal=%s\nmatching=%s\n' "$fresh" "$total" "$matching" >> "$GITHUB_OUTPUT"
+          read -r fresh clients bills quotes matching testBill <<< "$(printf '%s\n' "$result" | tail -n 1)"
+          [[ "$fresh" =~ ^[01]$ && "$clients" =~ ^[0-9]+$ && "$bills" =~ ^[0-9]+$ &&
+             "$quotes" =~ ^[0-9]+$ && "$matching" =~ ^[0-9]+$ && "$testBill" =~ ^[0-9]+$ ]]
+          printf 'fresh=%s\nclients=%s\nbills=%s\nquotes=%s\nmatching=%s\ntestBill=%s\n' "$fresh" "$clients" "$bills" "$quotes" "$matching" "$testBill" >> "$GITHUB_OUTPUT"
 
       - name: Confirm the active API uses the fresh production database
         if: steps.database.outputs.fresh == '1'
         run: 'true'
-      - name: Confirm the production Projects table has zero rows
-        if: steps.database.outputs.total == '0'
+      - name: Confirm the Clients page has no active or inactive records to display
+        if: steps.database.outputs.clients == '0' && steps.database.outputs.quotes == '0'
         run: 'true'
-      - name: Confirm the projects in the screenshot are absent from production
-        if: steps.database.outputs.matching == '0'
+      - name: Confirm production Billing has zero records
+        if: steps.database.outputs.bills == '0'
+        run: 'true'
+      - name: Confirm the two pictured clients and the pictured test bill are absent
+        if: steps.database.outputs.matching == '0' && steps.database.outputs.testBill == '0'
         run: 'true'
