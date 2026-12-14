@@ -176,7 +176,11 @@ async function recordBilling(row, actorId, action, transaction, details = {}) {
     (row.quotationId && (await require('../finance/workflow-projects').projectForQuotationId(row.quotationId, transaction))?.id) || null;
   await D.audit({ id: actorId }, action, 'billing', row.id, null, {
     clientId: row.clientId, billingReference: require('./billing').serializeBill(row).reference,
-    currency: row.document.currency, period: row.period, ...details
+    currency: row.document.currency, period: row.period,
+    ...(action === 'billing.deleted' ? {
+      title: row.document.title, clientName: row.document.clientName, amount: row.document.amountDue ?? row.document.total
+    } : {}),
+    ...details
   }, '', transaction, projectId);
 }
 

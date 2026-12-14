@@ -117,7 +117,7 @@ function WorkNoteForm({ saveNote, visibilityText, onPosted }) {
       </form>;
 }
 
-export function ActivityFeed({ active = true, loadPage, saveNote, revision, activityLabel, visibilityText, emptyText, token }) {
+export function ActivityFeed({ active = true, loadPage, saveNote, revision, activityLabel, visibilityText, emptyText, token, renderContent }) {
   const [pagination, setPagination] = useState({ revision, page: 1 });
   const page = pagination.revision === revision ? pagination.page : 1;
   const setPage = nextPage => setPagination({ revision, page: nextPage });
@@ -145,7 +145,7 @@ export function ActivityFeed({ active = true, loadPage, saveNote, revision, acti
       }} />}
 
       <ActivityList data={data} error={error} onRetry={() => setRefresh(value => value + 1)}
-        activityLabel={activityLabel} emptyText={emptyText} onPageChange={setPage} token={token} />
+        activityLabel={activityLabel} emptyText={emptyText} onPageChange={setPage} token={token} renderContent={renderContent} />
   </>;
 }
 

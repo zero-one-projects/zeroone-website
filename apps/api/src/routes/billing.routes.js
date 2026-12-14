@@ -9,12 +9,18 @@ const { recordBilling } = require('../utils/record-activity');
 const { renderBillingPdf } = require('../utils/billing-pdf');
 router.use(requireAuth, requireRole([roles.ADMIN, roles.SUPERADMIN]));
 router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-router.post('/delete-verification', async (req, res, next) => {
-  try { return res.json(await require('../utils/billing-deletion').requestBillingDeletion(req.body?.ids, req.user.sub)); }
+router.post('/delete', async (req, res, next) => {
+  try {
+    const { ids, confirmed, remarks } = req.body || {};
+    return res.json(await require('../utils/billing-deletion').deleteBilling(ids, req.user.sub, confirmed, remarks));
+  } catch (error) { return next(error); }
+});
+router.get('/deletion-history', async (req, res, next) => {
+  try { return res.json(await require('../utils/billing-deletion-history').list(req.query.page)); }
   catch (error) { return next(error); }
 });
-router.post('/delete', async (req, res, next) => {
-  try { return res.json(await require('../utils/billing-deletion').confirmBillingDeletion(req.body?.ids, req.user.sub, req.body?.challengeId, req.body?.code)); }
+router.post('/deletion-history/:id/remarks', async (req, res, next) => {
+  try { return res.status(201).json(await require('../utils/billing-deletion-history').addRemark(req.params.id, req.user.sub, req.body?.remark)); }
   catch (error) { return next(error); }
 });
 router.get('/payment-reminders', async (req, res, next) => {

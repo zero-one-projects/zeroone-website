@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import BillingPanel from './BillingPanel';
 const originalFetch = global.fetch;
 afterEach(() => { global.fetch = originalFetch; jest.restoreAllMocks(); });
@@ -70,41 +70,51 @@ test('sending a saved statement reviews the client email and submits only on Sen
   expect(screen.queryByRole('dialog', { name: 'Send billing statement' })).not.toBeInTheDocument();
 });
 
-test('bulk billing deletion waits for an OTP and deletes only the selected statements', async () => {
+test('bulk billing deletion confirms the selection and records remarks in history', async () => {
   HTMLDialogElement.prototype.showModal = jest.fn(function () { this.setAttribute('open', ''); });
   HTMLDialogElement.prototype.close = jest.fn(function () { this.removeAttribute('open'); });
   let rows = [1, 2, 3].map(id => ({ id, reference: `BILL-TEST-${id}`, period: '2026-10', document: { clientName: `Client ${id}`, title: `Project ${id}`, total: 100, currency: 'PHP', dueOn: '2099-11-06' } }));
+  const entries = [];
+  const changedAt = '2026-12-14T13:00:00Z';
   global.fetch = jest.fn(async (url, options = {}) => {
-    if (url.endsWith('/delete-verification')) return { ok: true, json: async () => ({ challengeId: 'billing-challenge', email: 'billing@zerooneitinc.com' }) };
+    if (url.endsWith('/deletion-history?page=1')) return respond({ entries: [...entries], total: entries.length, page: 1, pageSize: 10 });
+    if (url.endsWith('/remarks')) return respond({ remark: { id: 'follow-up', changedAt, changedBy: 'Billing Admin', text: JSON.parse(options.body).remark } });
     if (url.endsWith('/delete')) {
       const body = JSON.parse(options.body);
-      if (body.code !== '123456') return { ok: false, json: async () => ({ message: 'Incorrect deletion code.' }) };
+      for (const bill of rows.filter(row => body.ids.includes(row.id))) {
+        entries.push({ id: String(bill.id), changedBy: 'Billing Admin', changedAt, label: 'Billing statement deleted',
+          details: [{ label: 'Statement', value: bill.reference }],
+          remarks: [{ id: String(bill.id), changedBy: 'Billing Admin', changedAt, text: body.remarks }] });
+      }
       rows = rows.filter(row => !body.ids.includes(row.id));
-      return { ok: true, json: async () => ({ deletedIds: body.ids, message: '2 billing statements deleted.' }) };
+      return respond({ deletedIds: body.ids, message: '2 billing statements deleted.' });
     }
-    return { ok: true, json: async () => url.endsWith('/subscriptions') ? { subscriptions: [] } : { statements: rows, total: rows.length } };
+    return respond(url.endsWith('/subscriptions') ? { subscriptions: [] } : { statements: rows, total: rows.length });
   });
   render(<BillingPanel token="test-admin" />);
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Select BILL-TEST-1' }));
   expect(screen.getByRole('checkbox', { name: 'Select all billing statements on this page' }).indeterminate).toBe(true);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select BILL-TEST-2' }));
   fireEvent.click(screen.getByRole('button', { name: 'Delete Selected (2)' }));
-  expect(screen.getByRole('dialog', { name: 'Delete 2 billing statements?' })).toHaveTextContent('billing@zerooneitinc.com');
-  expect(screen.queryByRole('button', { name: 'Confirm Delete' })).not.toBeInTheDocument();
+  const dialog = within(screen.getByRole('dialog', { name: 'Delete 2 billing statements?' }));
+  expect(dialog.queryByLabelText('Deletion verification code')).not.toBeInTheDocument();
   expect(fetch.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(0);
-  fireEvent.click(screen.getByRole('button', { name: 'Send Deletion Code' }));
-  await screen.findByLabelText('Deletion verification code');
-  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/billing/delete-verification'), expect.objectContaining({ body: JSON.stringify({ ids: [1, 2] }) }));
-  fireEvent.change(screen.getByLabelText('Deletion verification code'), { target: { value: '000000' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect deletion code.');
-  expect(screen.getByRole('dialog', { name: 'Delete 2 billing statements?' })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Deletion verification code'), { target: { value: '123456' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }));
+  fireEvent.change(dialog.getByLabelText('Deletion remarks (optional)'), { target: { value: 'Duplicate request' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Confirm Delete' }));
   await screen.findByText('2 billing statements deleted.');
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/billing/delete'), expect.objectContaining({
+    body: JSON.stringify({ ids: [1, 2], confirmed: true, remarks: 'Duplicate request' })
+  }));
   await screen.findByRole('checkbox', { name: 'Select BILL-TEST-3' });
   expect(screen.queryByRole('checkbox', { name: 'Select BILL-TEST-1' })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Select BILL-TEST-2' })).not.toBeInTheDocument();
+  const history = within(screen.getByRole('region', { name: 'Billing deletion history' }));
+  const entry = within((await history.findByText('BILL-TEST-1')).closest('article'));
+  expect(entry.getByText('Duplicate request')).toBeVisible();
+  fireEvent.click(entry.getByRole('button', { name: 'Add Remark' }));
+  fireEvent.change(entry.getByLabelText('Remark'), { target: { value: 'Replacement sent' } });
+  fireEvent.click(entry.getByRole('button', { name: 'Save Remark' }));
+  expect(await entry.findByText('Replacement sent')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Delete BILL-TEST-3' }));
   expect(screen.getByRole('dialog', { name: 'Delete billing statement?' })).toHaveTextContent('BILL-TEST-3');
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));

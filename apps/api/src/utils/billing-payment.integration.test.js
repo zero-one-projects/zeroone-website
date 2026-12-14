@@ -44,13 +44,6 @@ test('billing due reminders, expired public links, payment confirmation, and cus
     const expired = await BillingStatement.findByPk(ids[0], { logging: false });
     for (const suffix of ['', '/pdf']) assert.equal((await fetch(`${base}/api/billing/${expired.shareToken}${suffix}`)).status, 404);
     const send = mock.method(require('./billing-email'), 'sendBillingEmail', async () => { throw new Error('Email must not be sent'); });
-    const graphSend = mock.method(require('./quotation-verification-mail'), 'sendGraphMail', async () => { throw new Error('Deletion email must not be sent'); });
-    assert.equal((await request('/delete-verification', { ids: [ids[0]] })).status, 409);
-    assert.equal((await request('/delete-verification', { ids: [ids[0], ids[2]] })).status, 409);
-    assert.equal((await request('/delete', { ids: [ids[0]], challengeId: crypto.randomUUID(), code: '123456' })).status, 409);
-    assert.equal(graphSend.mock.callCount(), 0);
-    assert(await BillingStatement.findByPk(ids[0], { logging: false }));
-
     assert.equal((await request(`/${ids[0]}/share`, {})).status, 409);
     assert.equal((await request(`/${ids[0]}/send`, { recipient: 'client@example.test' })).status, 409);
     assert.equal(send.mock.callCount(), 0);
@@ -65,9 +58,10 @@ test('billing due reminders, expired public links, payment confirmation, and cus
     assert.equal(repeated.paidAt, statement.paidAt);
     const futurePaid = await request(`/${ids[2]}/paid`, { confirmed: true, paymentDetails: { paymentMode: 'cash', paymentDate: today, reference: 'PAID-TEST-' + ids[2] } });
     assert.equal(futurePaid.status, 200);
-    assert.equal((await request('/delete-verification', { ids: [ids[2]] })).status, 409);
-    assert.equal((await request('/delete', { ids: [ids[2]], challengeId: crypto.randomUUID(), code: '123456' })).status, 409);
-    assert.equal(graphSend.mock.callCount(), 0);
+    assert.equal((await request('/delete', { ids: [ids[0]], confirmed: true })).status, 409);
+    assert.equal((await request('/delete', { ids: [ids[1], ids[2]], confirmed: true })).status, 409);
+    assert(await BillingStatement.findByPk(ids[1], { logging: false }));
+
 
     assert(!(await (await request('/payment-reminders')).json()).statements.some(row => row.id === ids[0]));
     assert.equal((await request(`/${ids[0]}/share`, {})).status, 409);

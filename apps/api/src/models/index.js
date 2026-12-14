@@ -17,7 +17,6 @@ module.exports = {
   QuotationPayment: require('./QuotationPayment'),
   QuotationNotificationRead: require('./QuotationNotificationRead'),
   Client: require('./Client'),
-  BillingDeletionVerification: require('./BillingDeletionVerification'),
   BillingStatement: require('./BillingStatement'),
   ContractFile: require('./ContractFile'),
   ContractTemplate,

@@ -290,7 +290,6 @@ async function migrate() {
   if (!contractColumns.pdf_id) await queryInterface.addColumn('contract_templates', 'pdf_id', { type: DataTypes.UUID, allowNull: true });
   if (!contractColumns.format) await queryInterface.addColumn('contract_templates', 'format', { type: DataTypes.JSON, allowNull: true });
   if (contractColumns.terms.type.toUpperCase() !== 'MEDIUMTEXT') await queryInterface.changeColumn('contract_templates', 'terms', { type: DataTypes.TEXT('medium'), allowNull: false });
-  await require('../models/BillingDeletionVerification').sync({ logging: false });
   // Existing installations need the indexed column before Sequelize synchronizes indexes.
   if ((await queryInterface.showAllTables()).includes('billing_statements')) await ensureColumn(queryInterface, 'billing_statements', await queryInterface.describeTable('billing_statements'), 'billing_key', { type: DataTypes.STRING(64), allowNull: true });
   await require('../models/BillingStatement').sync({ logging: false });

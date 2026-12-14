@@ -7,6 +7,7 @@ import ConfirmModal from './ConfirmModal';
 import Toast from './Toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BillingDeleteDialog from './BillingDeleteDialog';
+import BillingDeletionHistory from './BillingDeletionHistory';
 import ClientBillGenerator from './ClientBillGenerator';
 import ClientBillingSetup from './ClientBillingSetup';
 import BillingPaymentDetailsButton from './BillingPaymentDetailsButton';
@@ -276,7 +277,8 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
       </div>}
       {!reviewStatement && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500"><span>{total} billing statements · Page {page}</span><div className="flex gap-2"><button className={secondary} type="button" disabled={loading || page === 1} onClick={() => setPage(value => value - 1)}>Previous</button><button className={secondary} type="button" disabled={loading || page * 20 >= total} onClick={() => setPage(value => value + 1)}>Next</button></div></div>}
     </section>
-    {deleteSelection && <BillingDeleteDialog token={token} statements={deleteSelection} onClose={() => setDeleteSelection(null)} onDeleted={onBillingDeleted} />}
+    {!client && !reviewStatement && <BillingDeletionHistory request={request} revision={revision} />}
+    {deleteSelection && <BillingDeleteDialog request={request} statements={deleteSelection} onClose={() => setDeleteSelection(null)} onDeleted={onBillingDeleted} />}
     {emailDraft && <dialog ref={emailDialog} aria-label="Send billing statement" className="fixed inset-0 m-auto w-[94vw] max-w-xl rounded-xl border border-slate-200 bg-white p-6 text-slate-950 shadow-xl backdrop:bg-slate-950/60" onCancel={event => { event.preventDefault(); if (!busy) setEmailDraft(null); }}>
       <form onSubmit={sendEmail} className="grid gap-5"><h3 className="text-xl font-bold">Send billing statement</h3><p className="text-sm text-slate-600">{emailDraft.bill.reference} · {emailDraft.bill.document.clientName}</p>
         <p className="rounded-lg bg-slate-50 p-3 text-sm"><strong>From:</strong> ZeroOne Billing &lt;billing@zerooneitinc.com&gt;<br /><strong>CC:</strong> billing@zerooneitinc.com<br /><strong>Attachment:</strong> {emailDraft.bill.reference}.pdf</p>
