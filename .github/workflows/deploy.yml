@@ -101,4 +101,4 @@ jobs:
           VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
         run: |
           APP_DIR="${VPS_APP_DIR:-/opt/zeroone-website}"
-          ssh -i ~/.ssh/zeroone_vps -o StrictHostKeyChecking=accept-new -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST" "APP_DIR='$APP_DIR' ZEROONE_APPROVED_LIVE_RESET=20261215 sh '$APP_DIR/scripts/deploy-vps.sh'"
+          ssh -i ~/.ssh/zeroone_vps -o StrictHostKeyChecking=accept-new -p "${VPS_PORT:-22}" "$VPS_USER@$VPS_HOST" "APP_DIR='$APP_DIR' sh '$APP_DIR/scripts/deploy-vps.sh'"

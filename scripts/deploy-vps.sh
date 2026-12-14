@@ -39,9 +39,6 @@ if [ "$trigger_setting" = 0 ]; then
   mysql_root --execute 'SET GLOBAL log_bin_trust_function_creators = ON'
 fi
 
-. ./scripts/activate-fresh-live-workspace.sh
-activate_fresh_workspace
-
 compose exec -T -e WORKSPACE_MODE=live api npm run db:migrate
 compose exec -T -e WORKSPACE_MODE=live api npm run db:migrate:finance
 
