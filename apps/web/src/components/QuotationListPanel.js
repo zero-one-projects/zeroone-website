@@ -10,12 +10,7 @@ import { getApiBaseUrl } from '../utils/apiBaseUrl';
 import Pagination from './Pagination';
 import QuotationLinkDialog from './QuotationLinkDialog';
 import QuotationDeleteDialog from './QuotationDeleteDialog';
-
-function ActionIcon({ name }) {
-  return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-    {name === 'view' ? <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></> : name === 'download' ? <><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></> : name === 'more' ? <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></> : name === 'search' ? <><circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" /></> : name === 'edit' ? <><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15v5Z" /><path d="M13 20h7" /></> : name === 'copy' ? <><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></> : <><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></>}
-  </svg>;
-}
+import ActionIcon from './ActionIcon';
 
 export default function QuotationListPanel({ token, embedded = false, onDeleted, responseCounts }) {
   const liveCounts = useQuotationResponseCounts(token, !responseCounts);

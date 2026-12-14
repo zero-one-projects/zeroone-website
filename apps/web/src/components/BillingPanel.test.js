@@ -256,7 +256,10 @@ test('overdue client billing allows deletion before payment and keeps delivery d
   expect(screen.getByRole('button', { name: 'Delete BILL-OVERDUE' })).toBeEnabled();
   expect(screen.getByRole('checkbox', { name: 'Select BILL-OVERDUE' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
-  expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
+  const download = screen.getByRole('button', { name: 'Download PDF' });
+  expect(download).toBeEnabled();
+  expect(download).toHaveAttribute('title', 'Download PDF');
+  expect(download.textContent).toBe('');
   expect(screen.queryByRole('button', { name: 'Disable Link' })).not.toBeInTheDocument();
   expect(screen.getByText('Overdue — check payment')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Mark as Paid' }));
