@@ -13,8 +13,12 @@ function renderQuotationPdf({ document: quote, reference }) {
     text(quote.existingProjectTitle && 'Upgrade for ' + quote.existingProjectTitle);
     text(quote.timeline && 'Timeline: ' + quote.timeline);
 
-    const prices = new Map(featureCharges(quote).map(feature => [feature.id, feature.amount]));
-    scope(visibleProjectFeatures(quote), prices);
+    const features = visibleProjectFeatures(quote);
+    if (features.length) {
+      heading('Features & Scope of Work');
+      const prices = new Map(featureCharges(quote).map(feature => [feature.id, feature.amount]));
+      scope(features, prices);
+    }
 
     heading('Pricing');
     const period = quote.billingPeriod === 'yearly' ? 'year' : 'month';

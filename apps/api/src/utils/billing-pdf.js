@@ -63,7 +63,10 @@ function renderBillingPdf({ reference, document: bill }) {
     pdf.moveDown(0.35);
     itemRow(['Description', 'Quantity', 'Unit price', ...(!nonVat ? ['Tax'] : []), 'Amount'], true);
     divider();
-    scope(bill.projectFeatures || []);
+    if (bill.projectFeatures?.length) {
+      pdf.moveDown(0.35);
+      scope(bill.projectFeatures);
+    }
     pdf.moveDown(0.35);
     for (const item of bill.items || []) {
       itemRow([item.description, item.quantity, money(item.unitPrice), ...(!nonVat ? [`${bill.taxRate || 0}%`] : []),

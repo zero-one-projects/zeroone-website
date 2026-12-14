@@ -49,8 +49,6 @@ function renderSalesDocumentPdf({
         pdf.x = left;
       };
       const scope = (features, prices = new Map()) => {
-        if (!features.length) return;
-        heading('Features & Scope of Work');
         const groups = new Set();
         for (const feature of features) {
           if (feature.category && !groups.has(feature.category)) {
