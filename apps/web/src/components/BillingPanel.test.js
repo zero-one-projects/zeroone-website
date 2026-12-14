@@ -151,6 +151,7 @@ test('Create Billing requires selecting a registered company and loads its saved
  let sent;
  global.fetch=jest.fn(async(url,options={})=>{
   if(options.method==='POST'){sent=JSON.parse(options.body);return respond({statement:{id:22,reference:'BILL-22',clientId:client.id,period:sent.period,document:{clientName:client.clientName,title:'Existing system',total:1500,currency:'PHP'}},message:'Client bill saved.'});}
+  if(url.endsWith('/manual/options'))return respond({clients:[client],types:[]});
   if(url.includes(`/clients/${client.id}?`))return respond({client:{...client,registered:true},billingSources:[]});
   return respond(url.endsWith('/clients')?{clients:[client]}:{statements:[],total:0});
  });
@@ -167,12 +168,12 @@ test('Create Billing requires selecting a registered company and loads its saved
  expect(sent).not.toHaveProperty('clientName');
 });
 
-test('creates a manual bill and opens its project for a contact-only client', async () => {
+test.each(['Create Billing', 'Create Manual Bill'])('%s saves a manual bill and opens its project for an inactive contact-only client', async (buttonName) => {
   const types = [
     { id: 'custom_upgrade', label: 'Custom - Upgrade Existing Application' },
     { id: 'subscription_features', label: 'Subscription - Additional Features' }
   ];
-  const contact = { id: client.id, clientName: client.clientName, clientEmail: client.clientEmail };
+  const contact = { id: client.id, clientName: client.clientName, clientEmail: client.clientEmail, isActive: false };
   const projectId = '12345678-1234-4234-8234-123456789012';
   const crypto = Object.getOwnPropertyDescriptor(window, 'crypto');
   Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: () => projectId } });
@@ -189,8 +190,9 @@ test('creates a manual bill and opens its project for a contact-only client', as
   });
   try {
     render(<BillingPanel token="test-admin" canViewProjects />);
-    fireEvent.click(screen.getByRole('button', { name: 'Create Manual Bill' }));
-    fireEvent.change(await screen.findByLabelText('Client / Company'), { target: { value: contact.id } });
+    fireEvent.click(screen.getByRole('button', { name: buttonName }));
+    await screen.findByRole('option', { name: /Inactive/ });
+    fireEvent.change(screen.getByLabelText('Client / Company'), { target: { value: contact.id } });
     expect(screen.getByRole('option', { name: types[0].label })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Billing type'), { target: { value: types[1].id } });
     fireEvent.change(screen.getByLabelText('Project title'), { target: { value: 'Reporting export' } });
@@ -210,7 +212,7 @@ test('Create Billing directs admins to Add Client when no registered clients exi
  render(<BillingPanel token="test-admin"/>);
  await screen.findByText('No billing statements found.');
  fireEvent.click(screen.getByRole('button',{name:'Create Billing'}));
- expect(screen.getByText(/No active registered clients available/)).toBeInTheDocument();
+ expect(await screen.findByText(/No registered clients available/)).toBeInTheDocument();
  expect(screen.queryByRole('button',{name:'Generate Billing'})).not.toBeInTheDocument();
 });
 

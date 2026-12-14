@@ -1,28 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 const field = 'w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-normal';
 
-export default function ManualProjectBillForm({ request, onGenerated }) {
+export default function ManualProjectBillForm({ request, onGenerated, options, clientId = '' }) {
   const [form, setForm] = useState(() => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
-    return { clientId: '', billingType: '', title: '', amount: '', currency: 'PHP', issuedOn: today, dueOn: today, notes: '' };
+    return { clientId, billingType: '', title: '', amount: '', currency: 'PHP', issuedOn: today, dueOn: today, notes: '' };
   });
-  const [options, setOptions] = useState(null);
   const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const requestKey = useRef(null);
   const submitting = useRef(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    request('/manual/options', { signal: controller.signal }).then(response => response.json()).then(payload => {
-      if (!controller.signal.aborted) setOptions(payload);
-    }).catch(error => {
-      if (!controller.signal.aborted) setError(error.message);
-    });
-    return () => controller.abort();
-  }, [attempt, request]);
 
   function update(event) {
     const { name, value } = event.target;
@@ -53,18 +41,17 @@ export default function ManualProjectBillForm({ request, onGenerated }) {
 
   return <form onSubmit={save} aria-label="Manual bill" className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
     <h3 className="text-lg font-bold">Manual bill</h3>
-    <p className="mt-2 text-sm text-slate-600">Select a client already in Client Records. Saving creates a one-time bill and a linked project.</p>
-    {!options && !error && <p className="mt-4 text-sm" role="status">Loading registered clients…</p>}
-    {options && !options.clients.length && <p className="mt-4 text-sm">Add the client in <a className="underline" href="/admin/clients/add">Client Records</a> before creating a bill.</p>}
-    {options?.clients.length > 0 && <fieldset disabled={busy} className="mt-5 grid gap-4 sm:grid-cols-2">
-      <label className="grid gap-2 text-sm font-bold">Client / Company
+    <p className="mt-2 text-sm text-slate-600">{!clientId && 'Select a client already in Client Records. '}Saving creates a one-time bill and a linked project.</p>
+    {!options.clients.length && <p className="mt-4 text-sm">Add the client in <a className="underline" href="/admin/clients/add">Client Records</a> before creating a bill.</p>}
+    {options.clients.length > 0 && <fieldset disabled={busy} className="mt-5 grid gap-4 sm:grid-cols-2">
+      {!clientId && <label className="grid gap-2 text-sm font-bold">Client / Company
         <select className={field} name="clientId" required value={form.clientId} onChange={update}>
           <option value="">Select a registered client</option>
           {options.clients.map(client => <option key={client.id} value={client.id}>
             {[client.clientName, client.clientEmail, client.isActive === false ? 'Inactive' : ''].filter(Boolean).join(' · ')}
           </option>)}
         </select>
-      </label>
+      </label>}
       <label className="grid gap-2 text-sm font-bold">Billing type
         <select className={field} name="billingType" required value={form.billingType} onChange={update}>
           <option value="">Choose a billing type</option>
@@ -93,6 +80,6 @@ export default function ManualProjectBillForm({ request, onGenerated }) {
       </label>
       <button type="submit" className="admin-brand-surface justify-self-start rounded-lg px-5 py-3 text-sm font-bold">{busy ? 'Saving…' : 'Save Bill and Project'}</button>
     </fieldset>}
-    {error && <p className="mt-4 text-sm text-rose-700" role="alert">{error}{!options && <button type="button" className="ml-3 underline" onClick={() => { setError(''); setAttempt(value => value + 1); }}>Retry</button>}</p>}
+    {error && <p className="mt-4 text-sm text-rose-700" role="alert">{error}</p>}
   </form>;
 }

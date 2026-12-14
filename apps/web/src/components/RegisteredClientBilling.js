@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import ClientBillGenerator from './ClientBillGenerator';
+import ManualProjectBillForm from './ManualProjectBillForm';
 import { getApiBaseUrl } from '../utils/apiBaseUrl';
 
-export default function RegisteredClientBilling({ token, clients, onGenerated }) {
+export default function RegisteredClientBilling({ token, clients, manualOptions, request, onGenerated, onManualGenerated }) {
   const [clientId, setClientId] = useState('');
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const selected = clients.find(client => client.id === clientId);
+  const manualClients = manualOptions?.clients || [];
+  const manualClient = selected ? null : manualClients.find(client => client.id === clientId);
+  const clientOptions = manualOptions ? manualClients : clients;
   useEffect(() => {
     setProfile(null); setError('');
     if (!selected) { setLoading(false); return undefined; }
@@ -26,14 +30,18 @@ export default function RegisteredClientBilling({ token, clients, onGenerated })
     return () => controller.abort();
   }, [selected, token]);
   return <section aria-label="Create billing" className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-    <div><h3 className="text-lg font-bold">Create Billing</h3><p className="mt-2 text-sm text-slate-600">Select a client/company already added in the Client section. Their saved billing details will be used.</p></div>
+    <div><h3 className="text-lg font-bold">Create Billing</h3><p className="mt-2 text-sm text-slate-600">Select a registered client or company to create a bill.</p></div>
     <label className="grid gap-2 text-sm font-bold">Client / Company<select className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-normal" value={clientId} onChange={event => setClientId(event.target.value)}>
       <option value="">Select a registered client/company</option>
-      {clients.map(client => <option key={client.id} value={client.id}>{client.clientName} — {client.clientEmail}</option>)}
+      {clientOptions.map(client => <option key={client.id} value={client.id}>
+        {[client.clientName, client.clientEmail, client.isActive === false ? 'Inactive' : ''].filter(Boolean).join(' · ')}
+      </option>)}
     </select></label>
-    {!clients.length && <p className="text-sm text-slate-600">No active registered clients available. <a href="/admin/clients/add" className="font-bold underline">Add Client</a> first.</p>}
+    {manualOptions && !clientOptions.length && <p className="text-sm text-slate-600">No registered clients available. <a href="/admin/clients/add" className="font-bold underline">Add Client</a> first.</p>}
+    {manualClient && <ManualProjectBillForm key={manualClient.id} clientId={manualClient.id} options={manualOptions}
+      request={request} onGenerated={onManualGenerated} />}
     {loading && <p role="status" className="text-sm">Loading client billing details…</p>}
     {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
-    {profile && profile.client.id === clientId && !loading && !error && <><a href={selected.recordPath || `/admin/clients?type=${selected.type}&client=${selected.id}`} className="justify-self-start text-sm font-bold text-[#514568] underline">Manage billing details in Client Record</a><ClientBillGenerator key={profile.client.id} token={token} client={profile.client} sources={profile.billingSources || []} showClientField={false} onGenerated={onGenerated}/></>}
+    {selected && profile && profile.client.id === clientId && !loading && !error && <><a href={selected.recordPath || `/admin/clients?type=${selected.type}&client=${selected.id}`} className="justify-self-start text-sm font-bold text-[#514568] underline">Manage billing details in Client Record</a><ClientBillGenerator key={profile.client.id} token={token} client={profile.client} sources={profile.billingSources || []} showClientField={false} onGenerated={onGenerated}/></>}
   </section>;
 }

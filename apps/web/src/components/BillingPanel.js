@@ -87,12 +87,39 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
   const [emailDraft, setEmailDraft] = useState(null);
   const emailDialog = useRef(null);
   const isEmailOpen = Boolean(emailDraft);
+  const [manualOptions, setManualOptions] = useState(null);
+  const [manualOptionsError, setManualOptionsError] = useState('');
+  const [manualOptionsAttempt, setManualOptionsAttempt] = useState(0);
+  const showCreateForm = !client && Boolean(creating);
   const money = (value, currency) => new Intl.NumberFormat('en-PH', { style: 'currency', currency: currency || 'PHP' }).format(value);
   const request = useCallback(async (path, options = {}) => {
     const response = await fetch(`${getApiBaseUrl()}/api/admin/billing${path}`, { ...options, headers: { Authorization: `Bearer ${token}`, ...(options.headers || {}) } });
     if (!response.ok) { const payload = await response.json().catch(() => ({})); throw new Error(response.status === 401 ? 'Your admin session has expired. Please sign in again.' : payload.message || 'Unable to load billing.'); }
     return response;
   }, [token]);
+  useEffect(() => {
+    if (!showCreateForm) return undefined;
+    const controller = new AbortController();
+    request('/manual/options', { signal: controller.signal })
+      .then(response => response.json())
+      .then(payload => { if (!controller.signal.aborted) setManualOptions(payload); })
+      .catch(error => { if (!controller.signal.aborted) setManualOptionsError(error.message); });
+    return () => controller.abort();
+  }, [showCreateForm, request, manualOptionsAttempt]);
+
+  function toggleCreateForm(mode) {
+    if (!creating) {
+      setManualOptions(null);
+      setManualOptionsError('');
+    }
+    setCreating(creating === mode ? '' : mode);
+  }
+
+  function manualBillGenerated(payload, mode) {
+    billGenerated(payload);
+    setCreating(current => current === mode ? '' : current);
+  }
+
   useEffect(() => {
     if (reviewStatement) return undefined;
     const controller = new AbortController(); setLoading(true);
@@ -172,15 +199,22 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
   }
   return <section className="grid gap-6" aria-label="Billing statements">
     {projectBilling && <ProjectBillingDialog token={token} {...projectBilling} onClose={cancelProjectBilling} onGenerated={projectBillGenerated} />}
-    {!reviewStatement && <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-2xl font-bold">{client?'Client billing & reminders':'Billing statements'}</h2><p className="mt-2 text-sm leading-6 text-slate-600">{client?'Create statements and review this client’s billing history.':'Create billing statements and track payment reminders for registered clients.'}</p></div>{!client&&<div className="flex flex-wrap gap-3"><button type="button" className={primary} aria-expanded={creating === 'registered'} onClick={() => setCreating(creating === 'registered' ? '' : 'registered')}>{creating === 'registered' ? 'Close Billing Form' : 'Create Billing'}</button><button type="button" className={secondary} aria-expanded={creating === 'manual'} onClick={() => setCreating(creating === 'manual' ? '' : 'manual')}>{creating === 'manual' ? 'Close Manual Bill Form' : 'Create Manual Bill'}</button><a className={secondary} href={clientFilter?billingClients.find(c=>c.id===clientFilter)?.recordPath||'/admin/clients':'/admin/clients/add'}>{clientFilter?'Open Client Billing':'Add Client'}</a></div>}</div>}
+    {!reviewStatement && <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-2xl font-bold">{client?'Client billing & reminders':'Billing statements'}</h2><p className="mt-2 text-sm leading-6 text-slate-600">{client?'Create statements and review this client’s billing history.':'Create billing statements and track payment reminders for registered clients.'}</p></div>{!client&&<div className="flex flex-wrap gap-3"><button type="button" className={primary} aria-expanded={creating === 'registered'} onClick={() => toggleCreateForm('registered')}>{creating === 'registered' ? 'Close Billing Form' : 'Create Billing'}</button><button type="button" className={secondary} aria-expanded={creating === 'manual'} onClick={() => toggleCreateForm('manual')}>{creating === 'manual' ? 'Close Manual Bill Form' : 'Create Manual Bill'}</button><a className={secondary} href={clientFilter?billingClients.find(c=>c.id===clientFilter)?.recordPath||'/admin/clients':'/admin/clients/add'}>{clientFilter?'Open Client Billing':'Add Client'}</a></div>}</div>}
     {paidBill && <BillingPaymentDialog key={paidBill.id} bill={paidBill} busy={busy} onCancel={() => { if (!busy) setPaidBill(null); }} onConfirm={markPaid} />}
     <ConfirmModal isOpen={Boolean(linkBill)} title="Link existing billing statement" message={`Link ${linkBill?.reference || ''} to ${billingClients.find(c=>c.id===linkBill?.targetClientId)?.clientName || ''}? Verify this is the correct client. The original statement and amount will be preserved.`} confirmLabel="Link Statement" onCancel={()=>{if(!busy)setLinkBill(null);}} onConfirm={linkExisting}/>
     {!reviewStatement&&!client&&<div className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2"><label className="grid gap-2 text-sm font-bold">Billing month<input className={field} type="month" value={month} onChange={e=>{setMonth(e.target.value);setPage(1);}}/></label><label className="grid gap-2 text-sm font-bold">Registered client<select className={field} value={clientFilter} onChange={e=>{setClientFilter(e.target.value);setPage(1);}}><option value="">All registered clients</option>{billingClients.map(c=><option key={c.id} value={c.id}>{c.clientName}</option>)}</select></label><button className={secondary} type="button" onClick={()=>{setMonth('');setPage(1);}}>Show All Months</button><p className="text-sm text-slate-500">Select a registered client to open their billing setup, milestone reminders, or monthly statements.</p></div>}
-    {!client && creating === 'registered' && <RegisteredClientBilling token={token} clients={billingClients} onGenerated={billGenerated} />}
-    {!client && creating === 'manual' && <ManualProjectBillForm request={request} onGenerated={payload => {
-      billGenerated(payload);
-      setCreating(current => current === 'manual' ? '' : current);
-    }} />}
+    {showCreateForm && manualOptionsError && <p role="alert" className="text-sm text-rose-700">
+      {manualOptionsError}
+      <button type="button" className="ml-3 underline" onClick={() => {
+        setManualOptionsError('');
+        setManualOptionsAttempt(attempt => attempt + 1);
+      }}>Retry</button>
+    </p>}
+    {showCreateForm && !manualOptions && !manualOptionsError && <p role="status" className="text-sm">Loading registered clients…</p>}
+    {!client && creating === 'registered' && <RegisteredClientBilling token={token} clients={billingClients}
+      manualOptions={manualOptions} request={request} onGenerated={billGenerated} onManualGenerated={payload => manualBillGenerated(payload, 'registered')} />}
+    {!client && creating === 'manual' && manualOptions &&
+      <ManualProjectBillForm options={manualOptions} request={request} onGenerated={payload => manualBillGenerated(payload, 'manual')} />}
     {client&&<><ClientBillingSetup client={client} token={token} onSaved={onProfileSaved}/><ClientBillGenerator key={client.id+JSON.stringify(client.billingProfile)} token={token} client={client} sources={sources} onGenerated={payload=>{setSaved(payload.statement);setNotice({text:payload.message});setRevision(v=>v+1);window.dispatchEvent(new Event('billing-payment-updated'));}}/></>}
     {notice && <div role={notice.error ? 'alert' : 'status'} className={`rounded-lg p-4 text-sm ${notice.error ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>{notice.text}{notice.text.includes('session has expired') && <a href="/admin/login" className="ml-3 underline">Sign in again</a>}</div>}
     {clientLink && <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4"><label className="text-sm font-bold" htmlFor="billing-client-link">Client billing link</label><input id="billing-client-link" className={field} readOnly value={clientLink} onFocus={event => event.target.select()} /><a className="text-sm font-bold text-[#514568] underline" href={clientLink} target="_blank" rel="noreferrer">Open client billing</a><p className="text-xs text-slate-500">Anyone with this link can view this statement without signing in.</p></div>}
