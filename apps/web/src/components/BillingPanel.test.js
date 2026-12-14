@@ -208,7 +208,9 @@ test.each(['Create Billing', 'Create Manual Bill'])('%s saves a manual bill and 
     fireEvent.click(screen.getByRole('button', { name: 'Next: Review & Generate →' }));
     expect(screen.getByText('Date filters')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Save Bill and Project' }));
-    await screen.findByText('Manual bill and project saved.');
+    expect(await screen.findByText('Manual bill and project saved.')).toHaveAttribute('role', 'status');
+    fireEvent.click(screen.getByRole('button', { name: 'Close notification' }));
+    expect(screen.queryByText('Manual bill and project saved.')).not.toBeInTheDocument();
     expect(submitted).toMatchObject({ clientId: contact.id, billingType: types[1].id, title: 'Reporting export', amount: '1000',
       projectFeatures: [{ category: 'Admin Dashboard', title: 'CSV export', subFeatures: ['Date filters'] }]
     });

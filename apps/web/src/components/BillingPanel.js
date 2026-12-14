@@ -4,6 +4,7 @@ import { billingStatus } from '../utils/billingStatus';
 import RegisteredClientBilling from './RegisteredClientBilling';
 import ManualProjectBillForm from './ManualProjectBillForm';
 import ConfirmModal from './ConfirmModal';
+import Toast from './Toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BillingDeleteDialog from './BillingDeleteDialog';
 import ClientBillGenerator from './ClientBillGenerator';
@@ -37,8 +38,10 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
     closeProjectBilling(payload.statement.id);
   }
   function billGenerated(payload) {
-    setNotice({ text: payload.message || 'Billing statement saved.' });
-    setMonth(payload.statement.period); setPage(1); setQuery(''); setSearch(''); setClientFilter('');
+    setNotice({ text: payload.message || 'Billing statement saved successfully.', toast: true });
+    if (!client) {
+      setMonth(payload.statement.period); setPage(1); setQuery(''); setSearch(''); setClientFilter('');
+    }
     setRevision(value => value + 1);
     window.dispatchEvent(new Event('billing-payment-updated'));
   }
@@ -66,6 +69,7 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
   const [loading, setLoading] = useState(!reviewStatement);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+  const closeSaveToast = useCallback(() => setNotice(current => current?.toast ? null : current), []);
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -209,8 +213,9 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
       manualOptions={manualOptions} request={request} onGenerated={billGenerated} onManualGenerated={payload => manualBillGenerated(payload, 'registered')} />}
     {!client && creating === 'manual' && manualOptions &&
       <ManualProjectBillForm options={manualOptions} request={request} onGenerated={payload => manualBillGenerated(payload, 'manual')} />}
-    {client&&<><ClientBillingSetup client={client} token={token} onSaved={onProfileSaved}/><ClientBillGenerator key={client.id+JSON.stringify(client.billingProfile)} token={token} client={client} sources={sources} onGenerated={payload=>{setNotice({text:payload.message});setRevision(v=>v+1);window.dispatchEvent(new Event('billing-payment-updated'));}}/></>}
-    {notice && <div role={notice.error ? 'alert' : 'status'} className={`rounded-lg p-4 text-sm ${notice.error ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>{notice.text}{notice.text.includes('session has expired') && <a href="/admin/login" className="ml-3 underline">Sign in again</a>}</div>}
+    {client&&<><ClientBillingSetup client={client} token={token} onSaved={onProfileSaved}/><ClientBillGenerator key={client.id+JSON.stringify(client.billingProfile)} token={token} client={client} sources={sources} onGenerated={billGenerated}/></>}
+    <Toast type="success" message={notice?.toast ? notice.text : ''} onClose={closeSaveToast} />
+    {notice && !notice.toast && <div role={notice.error ? 'alert' : 'status'} className={`rounded-lg p-4 text-sm ${notice.error ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}>{notice.text}{notice.text.includes('session has expired') && <a href="/admin/login" className="ml-3 underline">Sign in again</a>}</div>}
     {clientLink && <div className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4"><label className="text-sm font-bold" htmlFor="billing-client-link">Client billing link</label><input id="billing-client-link" className={field} readOnly value={clientLink} onFocus={event => event.target.select()} /><a className="text-sm font-bold text-[#514568] underline" href={clientLink} target="_blank" rel="noreferrer">Open client billing</a><p className="text-xs text-slate-500">Anyone with this link can view this statement without signing in.</p></div>}
     <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-6" aria-label="Saved billing statements"><div className="workspace-panel-band workspace-inset-band flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-bold">{reviewStatement ? 'Statement details' : client ? 'Billing history' : 'Statements for the selected month'}</h3>
       {window.history.state?.projectBillingProjectId && !projectBilling && (

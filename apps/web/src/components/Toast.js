@@ -48,7 +48,7 @@ function Toast({ message, onClose, type = 'info' }) {
           >
             <span className="h-2.5 w-2.5 rounded-full bg-current" />
           </span>
-          <p className="min-w-0 flex-1 leading-6">{message}</p>
+          <p role={type === 'error' ? 'alert' : 'status'} className="min-w-0 flex-1 leading-6">{message}</p>
           <button
             className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
             type="button"
