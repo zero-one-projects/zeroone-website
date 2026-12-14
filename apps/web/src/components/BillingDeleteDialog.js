@@ -36,6 +36,8 @@ export default function BillingDeleteDialog({ token, statements, onClose, onDele
     <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Billing statements</p>
     <h2 id={titleId} className="mt-2 text-2xl font-bold">{statements.length === 1 ? 'Delete billing statement?' : `Delete ${statements.length} billing statements?`}</h2>
     <p className="mt-4 text-sm text-slate-600">This permanently removes the selected statements and disables their client links. Previously emailed or downloaded copies remain.</p>
+    {statements.some(row => row.document.financeProjectId) &&
+      <p className="mt-2 text-sm text-slate-600">Deleting a bill leaves its linked project and agreed price in Projects.</p>}
     <ul className="mt-4 max-h-40 space-y-2 overflow-y-auto rounded-lg bg-slate-50 p-3 text-sm">{statements.map(row => <li key={row.id}><strong>{row.reference}</strong> · {row.document.clientName} · {row.document.title}</li>)}</ul>
     <p className="mt-4 text-sm text-slate-600">Confirm with an OTP sent from and to <strong>billing@zerooneitinc.com</strong>.</p>
     {error && <p role="alert" className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}

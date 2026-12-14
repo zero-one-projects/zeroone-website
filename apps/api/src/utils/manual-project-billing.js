@@ -47,6 +47,12 @@ async function create(input, actor) {
       return { statement: existing, projectId: existing.document.financeProjectId, created: false };
     }
 
+    const deleted = await D.one(`
+      SELECT id FROM finance_audits WHERE action='billing.deleted'
+        AND JSON_UNQUOTE(JSON_EXTRACT(after_value, '$.billingKey'))=:billingKey LIMIT 1
+    `, { billingKey }, transaction);
+    if (deleted) D.fail('This manual bill was deleted. Start a new bill to create a new project.', 409);
+
     const projectId = D.id();
     const configuration = {
       title, currency, developmentFee: amount, independentAgreement: true, origin: 'manual_billing',

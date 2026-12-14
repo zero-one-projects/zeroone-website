@@ -80,7 +80,11 @@ router.get('/', async (req, res, next) => {
     if(req.query.period){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(req.query.period))return res.status(400).json({message:'Choose a billing month.'});where.period=req.query.period;}
     const { rows, count } = await BillingStatement.findAndCountAll({ where, order: [['id', 'DESC']], limit: 20, offset: (page - 1) * 20, logging: false });
     const clients=await Client.findAll({where:{id:{[Op.in]:rows.map(row=>row.clientId).filter(Boolean)}},logging:false});
-    return res.json({ statements: rows.map(row=>({...serializeBill(row),clientType:clients.find(c=>c.id===row.clientId)?.type})), total: count, page });
+    const blocked = await require('../utils/billing-deletion').blockedBillingDeletionIds(rows);
+    return res.json({ statements: rows.map(row => ({
+      ...serializeBill(row), clientType: clients.find(client => client.id === row.clientId)?.type,
+      canDelete: !blocked.has(row.id)
+    })), total: count, page });
   } catch (error) { return next(error); }
 });
 router.post('/', async (req, res, next) => {

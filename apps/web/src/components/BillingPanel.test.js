@@ -217,7 +217,7 @@ test('Create Billing directs admins to Add Client when no registered clients exi
 });
 
 
-test('overdue client billing hides deletion, sending and links, and clears payment review after confirmation', async () => {
+test('overdue client billing allows deletion before payment and keeps delivery disabled', async () => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   const bill = { id: 902, reference: 'BILL-OVERDUE', clientId: client.id, period: '2026-10', sharePath: '/api/billing/old/pdf', document: { clientName: client.clientName, title: 'Monthly fee', dueOn: '2020-01-01', total: 1500, currency: 'PHP' } };
@@ -229,8 +229,8 @@ test('overdue client billing hides deletion, sending and links, and clears payme
   await screen.findByText('Overdue — check payment');
   expect(screen.queryByRole('button', { name: 'Copy Client Link' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Send to Client' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
-  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Delete BILL-OVERDUE' })).toBeEnabled();
+  expect(screen.getByRole('checkbox', { name: 'Select BILL-OVERDUE' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Disable Link' })).not.toBeInTheDocument();
@@ -251,19 +251,21 @@ test('overdue client billing hides deletion, sending and links, and clears payme
 });
 
 
-test('bulk selection excludes overdue and paid statements from mixed billing history', async () => {
+test('bulk selection includes overdue manual bills and excludes bills with recorded payments', async () => {
  const rows = [
   { id: 1, reference: 'BILL-FUTURE', document: { dueOn: '2099-01-01', clientName: 'Future', total: 100 } },
-  { id: 2, reference: 'BILL-EXPIRED', document: { dueOn: '2020-01-01', clientName: 'Expired', total: 100 } },
-  { id: 3, reference: 'BILL-PAID', paidAt: '2026-11-13T00:00:00Z', document: { dueOn: '2099-01-01', clientName: 'Paid client', total: 100 } }
+  { id: 2, reference: 'BILL-EXPIRED', document: { dueOn: '2020-01-01', clientName: 'Expired', total: 100, billingKind: 'manual_project' } },
+  { id: 3, reference: 'BILL-PAID', paidAt: '2026-11-13T00:00:00Z', document: { dueOn: '2099-01-01', clientName: 'Paid client', total: 100 } },
+  { id: 4, reference: 'BILL-PARTIAL', canDelete: false, document: { dueOn: '2020-01-01', clientName: 'Partially paid client', total: 100 } }
  ];
- global.fetch = jest.fn(async url => respond(url.endsWith('/clients') ? { clients: [client] } : { statements: rows, total: 3 }));
+ global.fetch = jest.fn(async url => respond(url.endsWith('/clients') ? { clients: [client] } : { statements: rows, total: rows.length }));
  render(<BillingPanel token="test-admin" client={client} />);
  fireEvent.click(await screen.findByRole('checkbox', { name: 'Select all billing statements on this page' }));
  expect(screen.getByRole('checkbox', { name: 'Select BILL-FUTURE' })).toBeChecked();
- expect(screen.queryByRole('checkbox', { name: 'Select BILL-EXPIRED' })).not.toBeInTheDocument();
+ expect(screen.getByRole('checkbox', { name: 'Select BILL-EXPIRED' })).toBeChecked();
+ expect(screen.queryByRole('checkbox', { name: 'Select BILL-PARTIAL' })).not.toBeInTheDocument();
  expect(screen.queryByRole('checkbox', { name: 'Select BILL-PAID' })).not.toBeInTheDocument();
- expect(screen.getByRole('button', { name: 'Delete Selected (1)' })).toBeEnabled();
+ expect(screen.getByRole('button', { name: 'Delete Selected (2)' })).toBeEnabled();
  expect(screen.getAllByRole('button', { name: 'Copy Client Link' })).toHaveLength(1);
  expect(screen.getAllByRole('button', { name: 'Send to Client' })).toHaveLength(1);
 });

@@ -6,20 +6,27 @@ test('billing deletion verifies OTP, exact selection and administrator, limits a
   require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
   const { sequelize } = require('../config/database');
   sequelize.options.logging = false;
-  const { BillingStatement, BillingDeletionVerification } = require('../models');
+  const { BillingStatement, BillingDeletionVerification, User } = require('../models');
   const { requestBillingDeletion, confirmBillingDeletion } = require('./billing-deletion');
-  const admin = `billing-delete-test-${crypto.randomUUID()}`, ids = [];
-  let server, code;
+  const ids = [];
+  let account, admin, server, code;
   const capture = async message => {
     assert.equal(message.toRecipients.length, 1); assert.equal(message.toRecipients[0].emailAddress.address, 'billing@zerooneitinc.com');
     code = message.body.content.split('\n').find(line => /^\d{6}$/.test(line)); assert(code);
   };
   const age = async () => BillingDeletionVerification.update({ createdAt: new Date(Date.now() - 61000) }, { where: { adminId: admin }, silent: true, logging: false });
   try {
+    account = await User.create({
+      name: 'Billing deletion test', email: `billing-delete-test-${crypto.randomUUID()}@finance.test`,
+      passwordHash: 'unused', passwordSalt: 'unused', role: 1, isActive: true
+    }, { logging: false });
+    admin = account.id;
     for (let index = 0; index < 4; index++) {
-      const row = await BillingStatement.create({ quotationId: null, period: '2026-10', shareToken: crypto.randomBytes(32).toString('hex'), document: { clientName: 'Temporary deletion test', title: `Test billing ${index}` } }, { logging: false }); ids.push(row.id);
+      const row = await BillingStatement.create({ quotationId: null, period: '2026-10', shareToken: crypto.randomBytes(32).toString('hex'), document: { clientName: 'Temporary deletion test', title: `Test billing ${index}`, dueOn: '2020-01-01' } }, { logging: false }); ids.push(row.id);
     }
     const pair = ids.slice(0, 2), unaffected = ids[2];
+    await BillingStatement.update({ paidAt: new Date() }, { where: { id: ids[3] }, logging: false });
+    await assert.rejects(requestBillingDeletion([ids[3]], admin, capture), error => error.statusCode === 409);
     const original = await BillingStatement.findByPk(pair[0], { logging: false });
     server = await new Promise(resolve => { const listener = require('../app').listen(0, '127.0.0.1', () => resolve(listener)); });
     const origin = `http://127.0.0.1:${server.address().port}`, base = `${origin}/api/admin/billing`;
@@ -75,8 +82,9 @@ test('billing deletion verifies OTP, exact selection and administrator, limits a
   } finally {
     mock.restoreAll();
     if (server) await new Promise(resolve => server.close(resolve));
-    await BillingDeletionVerification.destroy({ where: { adminId: admin }, logging: false });
+    if (admin) await BillingDeletionVerification.destroy({ where: { adminId: admin }, logging: false });
     if (ids.length) await BillingStatement.destroy({ where: { id: ids }, logging: false });
+    if (account) await account.destroy({ logging: false });
     await sequelize.close();
   }
 });
