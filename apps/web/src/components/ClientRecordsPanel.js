@@ -1,4 +1,5 @@
 import ClientDetailsHistory from './ClientDetailsHistory';
+import ConfirmModal from './ConfirmModal';
 import ClientProjectBillingList from './ClientProjectBillingList';
 import ClientContractUploadDialog from './ClientContractUploadDialog';
 import BillingPaymentReminders from './BillingPaymentReminders';
@@ -40,6 +41,8 @@ export default function ClientRecordsPanel({ token, initialAdd = false }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [notice, setNotice] = useState('');
+  const [deleteClient, setDeleteClient] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const clientDialog = useRef(null);
   const formOpen = Boolean(draft);
   useEffect(() => { if (initialAdd) { setEditClientId(null); setDraft(newClientDraft()); setSaveError(''); } }, [initialAdd]);
@@ -131,7 +134,39 @@ export default function ClientRecordsPanel({ token, initialAdd = false }) {
     } catch (failure) { setError(failure.message); }
     finally { setStatusSaving(false); }
   }
+  async function confirmDeleteClient() {
+    if (!deleteClient || deleting) return;
+    setDeleting(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await request(`clients/${deleteClient.id}`, {
+        method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed: true })
+      });
+      const payload = await response.json();
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('client') === deleteClient.id) {
+        url.searchParams.delete('client');
+        window.history.replaceState(window.history.state, '', url);
+      }
+      setSelected(null);
+      setProfile(null);
+      if (page > 1 && clients.length === 1) setPage(value => value - 1);
+      setRevision(value => value + 1);
+      setNotice(payload.message);
+      window.dispatchEvent(new Event('billing-payment-updated'));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setDeleteClient(null);
+      setDeleting(false);
+    }
+  }
   return <section className="max-w-7xl">
+    <ConfirmModal isOpen={Boolean(deleteClient)} title="Delete client?"
+      confirmLabel={deleting ? 'Deleting…' : 'Delete Client'}
+      message={`Delete ${deleteClient?.clientName} and their linked unpaid bills and unposted projects?`}
+      onConfirm={confirmDeleteClient} onCancel={() => { if (!deleting) setDeleteClient(null); }} />
     {uploadClient && <ClientContractUploadDialog client={uploadClient} token={token} onClose={() => setUploadClient(null)} onSaved={() => { setUploadClient(null); setNotice('Contract uploaded to the client record.'); setRevision(value => value + 1); }} />}
 
     <div className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest text-slate-500">Sales workspace</p><h1 className="mt-3 text-4xl font-bold">Client Record</h1></div></div>
@@ -149,7 +184,9 @@ export default function ClientRecordsPanel({ token, initialAdd = false }) {
         <button className={`${secondary} justify-self-start`} type="button" onClick={() => { setSelected(null); setProfile(null); }}>← Back to clients</button>
         {opening && <p role="status">Opening client record…</p>}
         {profile && <><section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="text-2xl font-bold">{profile.client.clientName}</h2><span className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-bold ${profile.client.isActive === false ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-800'}`}>{profile.client.isActive === false ? 'Inactive' : 'Active'}</span></div><div className="flex flex-wrap gap-2">{profile.client.registered && <button type="button" className={secondary}
-            onClick={() => editClient(profile.client)}>Edit Client</button>}<button type="button" className={secondary} disabled={statusSaving || opening} onClick={() => updateStatus(profile.client)}>{statusSaving ? 'Updating…' : profile.client.isActive === false ? 'Reactivate Client' : 'Deactivate Client'}</button>{['in_person', 'existing_agreement'].includes(profile.client.registration?.method) && !profile.client.registration.contractFileId && <button type="button" className={secondary} onClick={() => setUploadClient(profile.client)}>Upload Contract</button>}</div></div><p className="mt-2 text-sm font-bold text-[#514568]">{clientSolutions(profile.client) || clientTypeLabel(type)}</p>{['in_person', 'existing_agreement'].includes(profile.client.registration?.method) && <p className="mt-2 text-sm text-slate-600">Manually added client · Existing agreement recorded by an administrator.</p>}{profile.client.subscriptionSolution && <p className="mt-1 text-sm text-slate-600">{solutionLabel(profile.client.subscriptionSolution)}</p>}<dl className="mt-5 grid gap-5 text-sm sm:grid-cols-2">{profile.client.type !== 'client' && <div><dt className="font-bold text-slate-500">Contract start date</dt><dd className="mt-1">{profile.client.contractStartedOn ? <time dateTime={profile.client.contractStartedOn}>{profile.client.contractStartedOn}</time> : 'Not recorded'}</dd></div>}<div><dt className="font-bold text-slate-500">Email</dt><dd className="mt-1 break-words">{profile.client.clientEmail || 'Not recorded'}</dd></div><div><dt className="font-bold text-slate-500">Contact person</dt><dd className="mt-1">{profile.client.contactPerson || 'Not recorded'}</dd></div><div className="sm:col-span-2"><dt className="font-bold text-slate-500">Address</dt><dd className="mt-1 whitespace-pre-wrap">{profile.client.clientAddress || 'Not recorded'}</dd></div></dl></section>
+            onClick={() => editClient(profile.client)}>Edit Client</button>}{profile.canDeleteClient && <button type="button"
+            className="rounded-lg border border-rose-200 px-4 py-2.5 text-sm font-bold text-rose-700"
+            disabled={deleting || opening} onClick={() => setDeleteClient(profile.client)}>Delete Client</button>}<button type="button" className={secondary} disabled={statusSaving || opening} onClick={() => updateStatus(profile.client)}>{statusSaving ? 'Updating…' : profile.client.isActive === false ? 'Reactivate Client' : 'Deactivate Client'}</button>{['in_person', 'existing_agreement'].includes(profile.client.registration?.method) && !profile.client.registration.contractFileId && <button type="button" className={secondary} onClick={() => setUploadClient(profile.client)}>Upload Contract</button>}</div></div><p className="mt-2 text-sm font-bold text-[#514568]">{clientSolutions(profile.client) || clientTypeLabel(type)}</p>{['in_person', 'existing_agreement'].includes(profile.client.registration?.method) && <p className="mt-2 text-sm text-slate-600">Manually added client · Existing agreement recorded by an administrator.</p>}{profile.client.subscriptionSolution && <p className="mt-1 text-sm text-slate-600">{solutionLabel(profile.client.subscriptionSolution)}</p>}<dl className="mt-5 grid gap-5 text-sm sm:grid-cols-2">{profile.client.type !== 'client' && <div><dt className="font-bold text-slate-500">Contract start date</dt><dd className="mt-1">{profile.client.contractStartedOn ? <time dateTime={profile.client.contractStartedOn}>{profile.client.contractStartedOn}</time> : 'Not recorded'}</dd></div>}<div><dt className="font-bold text-slate-500">Email</dt><dd className="mt-1 break-words">{profile.client.clientEmail || 'Not recorded'}</dd></div><div><dt className="font-bold text-slate-500">Contact person</dt><dd className="mt-1">{profile.client.contactPerson || 'Not recorded'}</dd></div><div className="sm:col-span-2"><dt className="font-bold text-slate-500">Address</dt><dd className="mt-1 whitespace-pre-wrap">{profile.client.clientAddress || 'Not recorded'}</dd></div></dl></section>
           <ClientRecordDocuments token={token} projects={profile.projectSummary} documents={profile.documents}
             onViewAgreement={setReviewId} solutionLabel={clientTypeLabel} />
           {profile.client.registered && <ClientDetailsHistory key={profile.client.id} clientId={profile.client.id}

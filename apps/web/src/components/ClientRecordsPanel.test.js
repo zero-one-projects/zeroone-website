@@ -363,3 +363,29 @@ test('the client activity feed keeps existing field changes and posts internal w
   method: 'POST', body: JSON.stringify({ note: 'Confirmed billing contact.' })
  }));
 });
+
+test('client deletion requires confirmation and refreshes the client directory', async () => {
+  let deleted = false;
+  global.fetch = jest.fn(async (url, options = {}) => {
+    if (options.method === 'DELETE') {
+      deleted = true;
+      return { ok: true, json: async () => ({ message: 'Client deleted.' }) };
+    }
+    const payload = url.includes('/record-id?')
+      ? { client: { ...client, quotations: [] }, canDeleteClient: true, statements: [] }
+      : { clients: deleted ? [] : [client], total: deleted ? 0 : 1 };
+    return { ok: true, json: async () => payload };
+  });
+  render(<ClientRecordsPanel token="test-owner" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'View record for Example Client' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete Client' }));
+  const dialog = screen.getByRole('dialog', { name: 'Delete client?' });
+  expect(dialog).toHaveTextContent('Example Client and their linked unpaid bills');
+  expect(deleted).toBe(false);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete Client' }));
+  expect(await screen.findByText('Client deleted.')).toBeInTheDocument();
+  expect(await screen.findByText(/No client records found/)).toBeInTheDocument();
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/clients/record-id'), expect.objectContaining({
+    method: 'DELETE', body: JSON.stringify({ confirmed: true })
+  }));
+});

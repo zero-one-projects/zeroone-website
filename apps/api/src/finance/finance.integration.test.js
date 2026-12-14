@@ -642,6 +642,7 @@ async function main() {
     await require('./practice-workspace.checks')({D,actors,api});
     await require('./in-person-clients.checks')({D,actors,api,today});
     await require('./manual-billing.checks')({D,actors,api,today});
+    await require('./client-deletion.checks')({ D, actors, api, today });
     console.log('Finance integration checks passed: isolated migration, access, ownership, deductions, versioning, partial payments, idempotency, immutable history, reviewed posting, reports, exports, reversal and period close.');
   } finally {
     if (server) await new Promise(r => server.close(r));

@@ -4,6 +4,7 @@ const { Quotation, BillingStatement, Client } = require('../models');
 const { requireAuth, requireRole, roles } = require('../middleware/auth');
 const { clientRecords, clientId } = require('../utils/client-records');
 const { serializeBill } = require('../utils/billing');
+const { canDeleteClient, removeClient } = require('../utils/client-deletion');
 const uploadContract = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 1, fieldSize: 64 * 1024 } }).single('contract');
 const contractUpload = (req, res, next) => uploadContract(req, res, error => error ? res.status(400).json({ message: error.code === 'LIMIT_FILE_SIZE' ? 'PDF contracts must be 2 MB or smaller.' : 'Upload one PDF contract with valid registration details.' }) : next());
 router.use(requireAuth, requireRole([roles.ADMIN, roles.SUPERADMIN]));
@@ -246,6 +247,12 @@ router.get('/:id/quotation-projects', async (req, res, next) => {
     }) });
   } catch (error) { next(error); }
 });
+router.delete('/:id', async (req, res, next) => {
+  try {
+    if (req.body?.confirmed !== true) return res.status(400).json({ message: 'Confirm client deletion.' });
+    return res.json(await removeClient(req.params.id, req.user));
+  } catch (error) { return next(error); }
+});
 router.get('/:id', async (req, res, next) => {
   try {
     if (!/^[a-f0-9]{64}$/.test(req.params.id)) return res.status(404).json({ message: 'Client record not found.' });
@@ -260,7 +267,7 @@ router.get('/:id', async (req, res, next) => {
       registered ? require('../finance/client-links').summary(actor, group.id, bills, projectSummary) : null,
       canManageFinance ? require('../master-data/project-billing-schedules').forClient(group.id) : []
     ]);
-    return res.json({client:{...group,registered:Boolean(registered),billingEligible:registered?await require('../master-data/service').billingAllowed(registered):false},projectSummary,canManageFinance,billingSchedules,finance,documents:registered?await require('../utils/client-documents').list(group.id):[],statements:bills.map(serializeBill),billingSources:registered?await require('../utils/client-billing').sources(registered):[]});
+    return res.json({client:{...group,registered:Boolean(registered),billingEligible:registered?await require('../master-data/service').billingAllowed(registered):false},projectSummary,canManageFinance,canDeleteClient: Boolean(registered && canDeleteClient(req.user)),billingSchedules,finance,documents:registered?await require('../utils/client-documents').list(group.id):[],statements:bills.map(serializeBill),billingSources:registered?await require('../utils/client-billing').sources(registered):[]});
   } catch (error) { return next(error); }
 });
 module.exports = router;
