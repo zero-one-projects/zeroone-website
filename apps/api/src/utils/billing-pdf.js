@@ -27,7 +27,7 @@ function renderBillingPdf({ reference, document: bill }) {
 
   return renderSalesDocumentPdf({
     reference: 'Billing number ' + reference, title: 'Billing Statement', pdfTitle: reference,
-    issuer: ['From', 'ZeroOne IT Inc.', 'Zone 12, Alta Tierra Tiguma, Pagadian City',
+    issuer: ['From: ZeroOne IT Inc.', 'Zone 12, Alta Tierra Tiguma, Pagadian City',
       '0919-079-7137', 'billing@zerooneitinc.com', 'TIN 801-375-987-00000'],
     recipientHeading: 'Bill To', recipientAside: { heading: 'Project Name', value: bill.title },
     arranged: true, footer: 'zerooneitinc.com',
