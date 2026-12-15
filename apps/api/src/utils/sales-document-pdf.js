@@ -2,7 +2,7 @@ const path = require('node:path');
 const PDFDocument = require('pdfkit');
 
 function renderSalesDocumentPdf({
-  reference, title, pdfTitle, email, dates, recipient, recipientHeading, recipientSideTitle, currency,
+  reference, title, pdfTitle, email, dates, recipient, recipientHeading, recipientAside, currency,
   arranged = false, issuer, footer
 }, draw) {
   return new Promise((resolve, reject) => {
@@ -88,12 +88,16 @@ function renderSalesDocumentPdf({
       }
       const recipientTop = heading(recipientHeading);
       if (arranged) {
+        const recipientBodyTop = pdf.y;
         text(recipient.filter(Boolean).join('\n'), { width: split - left - 12 });
-        if (recipientSideTitle) {
+        if (recipientAside?.value) {
           const recipientBottom = pdf.y;
           pdf.x = split;
           pdf.y = recipientTop;
-          text(recipientSideTitle, { bold: true, size: 13, color: '#514568', align: 'right', width: rightWidth });
+          const rightColumn = { align: 'right', width: rightWidth };
+          text(recipientAside.heading, { ...rightColumn, bold: true, size: 13, color: '#514568' });
+          pdf.y = recipientBodyTop;
+          text(recipientAside.value, rightColumn);
           pdf.x = left;
           pdf.y = Math.max(pdf.y, recipientBottom);
         }

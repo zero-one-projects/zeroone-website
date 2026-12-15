@@ -87,6 +87,7 @@ test('billing PDF shows the project charge beside scope-only descriptions', asyn
   };
   const pdf = await PDFDocument.load(await renderBillingPdf({ reference: 'BILL-SCOPE', document }));
   const text = generatedPdfText(pdf);
+  assert.match(text, /Bill To Sample Client Project Name Project upgrade/);
   assert.match(text, /Amount Description ₱1,200\.00 Admin Dashboard Reports/);
   assert.match(text, /₱1,000\.00 Total Amount Due/);
   assert.doesNotMatch(text, /Manual Billing|Quantity|Unit price/);
