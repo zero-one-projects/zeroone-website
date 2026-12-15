@@ -60,22 +60,33 @@ module.exports = async ({ D, actors, api, today }) => {
     assert.equal(project.milestones[0].stageKey, project.bills[0].stageKey);
     assert.equal((await api(actors.alriza, '/api/admin/billing/' + saved.statement.id + '/pdf')).status, 200);
 
-    let statement = saved.statement;
+    let { statement, projectId } = saved;
     if (type.id === 'manual') {
       const actor = actors.alriza;
+      const { BillingStatement } = require('../models');
+      const extra = await BillingStatement.create({
+        clientId: client.id, period: statement.period, document: { ...statement.document, financeStageKey: 'upgrade:extra' }
+      });
+      await D.run("INSERT INTO finance_bill_project_links (billing_id,project_id,stage_key) VALUES (:bill,:projectId,'upgrade:extra')",
+        { bill: extra.id, projectId });
+      const removeExtra = await api(actor, '/api/admin/billing/delete', { ids: [extra.id], confirmed: true });
+      assert.equal(removeExtra.status, 200, await removeExtra.clone().text());
+      assert.deepEqual((await removeExtra.json()).deletedProjectIds, []);
+      assert(await D.one('SELECT id FROM finance_projects WHERE id=:projectId', { projectId }));
+
       const deleted = await api(actor, '/api/admin/billing/delete', { ids: [statement.id], confirmed: true });
       assert.equal(deleted.status, 200, await deleted.clone().text());
-      const retained = (await require('./workflow').projectSummaries(null, undefined, saved.projectId)).projects[0];
-      assert.deepEqual(retained.bills, []);
-      assert.equal(retained.remaining, '4250.50');
+      assert.deepEqual((await deleted.json()).deletedProjectIds, [projectId]);
+      assert.equal(await D.one('SELECT id FROM finance_projects WHERE id=:projectId', { projectId }), undefined);
+      const history = await api(actor, '/api/admin/finance/workspace/projects/deletion-history');
+      assert((await history.json()).entries.some(entry => entry.label === 'Project deleted' &&
+        entry.details.some(detail => detail.value === specification.title)));
       assert.equal((await api(actor, route, specification)).status, 409);
-      const reissued = await require('./workflow-payments').bill(actor, saved.projectId, {
-        stageKey: retained.milestones[0].stageKey, issuedOn: today, dueOn: today
-      });
-      assert.notEqual(reissued.id, statement.id);
-      assert.equal(reissued.document.billingTypeLabel, type.label);
-      assert.deepEqual(reissued.document.projectFeatures, statement.document.projectFeatures);
-      statement = reissued;
+      const reissue = await api(actor, route, { ...specification, requestKey: D.id() });
+      assert.equal(reissue.status, 201, await reissue.clone().text());
+      const reissued = await reissue.json();
+      assert.notEqual(reissued.projectId, projectId);
+      ({ statement, projectId } = reissued);
     }
 
     const paid = await api(actors.alriza, '/api/admin/billing/' + statement.id + '/paid', {
@@ -84,7 +95,7 @@ module.exports = async ({ D, actors, api, today }) => {
     assert.equal(paid.status, 200, await paid.clone().text());
     const blocked = await api(actors.alriza, '/api/admin/billing/delete', { ids: [statement.id], confirmed: true });
     assert.equal(blocked.status, 409);
-    const verified = (await require('./workflow').projectSummaries(null, undefined, saved.projectId)).projects[0];
+    const verified = (await require('./workflow').projectSummaries(null, undefined, projectId)).projects[0];
     assert.equal(verified.remaining, '0.00');
     assert.equal(verified.receipts.length, 1);
     assert.equal(verified.receipts[0].monthly, false);
@@ -98,6 +109,20 @@ module.exports = async ({ D, actors, api, today }) => {
   assert.equal(projectSummary.filter(project => project.billingStatements.length === 1).length, 2);
 
   const actor = actors.alriza;
+  const legacyResponse = await api(actor, route, { ...input, billingType: 'manual', requestKey: D.id() });
+  assert.equal(legacyResponse.status, 201);
+  const legacy = await legacyResponse.json();
+  const { BillingStatement } = require('../models');
+  await D.sequelize.transaction(async tx => {
+    const oldBill = await BillingStatement.findByPk(legacy.statement.id, { transaction: tx });
+    await require('../utils/record-activity').recordBilling(oldBill, actor.id, 'billing.deleted', tx, { billingKey: oldBill.billingKey });
+    await oldBill.destroy({ transaction: tx });
+  });
+  const cleanup = require('../utils/billing-project-deletion').removePreviouslyOrphanedProjects;
+  assert.equal(await cleanup(), 1);
+  assert.equal(await cleanup(), 0);
+  assert.equal(await D.one('SELECT id FROM finance_projects WHERE id=:id', { id: legacy.projectId }), undefined);
+
   const registerOther = await api(actor, '/api/admin/clients', {
     clientName: 'Other billing client', clientEmail: `other-billing-${D.id()}@finance.test`, isActive: true
   });
@@ -148,6 +173,16 @@ module.exports = async ({ D, actors, api, today }) => {
     assert.equal(repeated.status, 200, await repeated.clone().text());
     assert.equal((await repeated.json()).statement.id, saved.statement.id);
     assert.equal((await api(actor, route, { ...specification, amount: '1.00' })).status, 409);
+
+    if (model === 'project') {
+      const deleted = await api(actor, '/api/admin/billing/delete', { ids: [saved.statement.id], confirmed: true });
+      assert.equal(deleted.status, 200, await deleted.clone().text());
+      assert.deepEqual((await deleted.json()).deletedProjectIds, []);
+      const [retained] = (await require('./workflow').projectSummaries(null, undefined, projectId)).projects;
+      assert.equal(retained.remaining, '5000.00');
+      assert(!retained.bills.some(bill => bill.id === saved.statement.id));
+      continue;
+    }
 
     const paid = await api(actor, '/api/admin/billing/' + saved.statement.id + '/paid', {
       confirmed: true, paymentDetails: { paymentMode: 'cash', paymentDate: today, reference: `UPGRADE-BILL-${D.id()}` }

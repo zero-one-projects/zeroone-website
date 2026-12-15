@@ -2,6 +2,7 @@ const { sequelize } = require('../config/database');
 const { BillingStatement } = require('../models');
 const { recordBilling } = require('./record-activity');
 const D = require('../finance/db');
+const projects = require('./billing-project-deletion');
 
 async function blockedBillingDeletionIds(rows, transaction) {
   const blocked = new Set(rows.filter(row => row.paidAt || row.paidBy || row.paymentDetails ||
@@ -35,7 +36,9 @@ async function deleteBilling(ids, adminId, confirmed, remarks) {
   const selection = normalizeBillingDeletionIds(ids);
   const remark = remarks == null || remarks === '' ? '' : D.text(remarks, 'deletion remarks', 2000, false);
 
+  const projectIds = await projects.linkedProjectIds(selection);
   return sequelize.transaction({ logging: false }, async transaction => {
+    const linkedProjects = await projects.lockProjects(projectIds, transaction);
     const rows = await BillingStatement.findAll({
       where: { id: selection }, order: [['id', 'ASC']], transaction, lock: transaction.LOCK.UPDATE, logging: false
     });
@@ -48,8 +51,14 @@ async function deleteBilling(ids, adminId, confirmed, remarks) {
       });
     }
     await BillingStatement.destroy({ where: { id: selection }, transaction, logging: false });
-    const message = selection.length === 1 ? 'Billing statement deleted.' : `${selection.length} billing statements deleted.`;
-    return { message, deletedIds: selection };
+    const deletedProjectIds = [];
+    for (const project of linkedProjects) {
+      if (await projects.removeIfUnused(project, adminId, transaction)) deletedProjectIds.push(project.id);
+    }
+    const billsMessage = selection.length === 1 ? 'Billing statement deleted.' : `${selection.length} billing statements deleted.`;
+    const projectMessage = deletedProjectIds.length === 1 ? ' Linked project deleted.'
+      : deletedProjectIds.length > 1 ? ` ${deletedProjectIds.length} linked projects deleted.` : '';
+    return { message: billsMessage + projectMessage, deletedIds: selection, deletedProjectIds };
   });
 }
 
