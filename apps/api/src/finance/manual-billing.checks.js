@@ -60,15 +60,11 @@ module.exports = async ({ D, actors, api, today }) => {
     assert.equal(project.milestones[0].stageKey, project.bills[0].stageKey);
     assert.equal((await api(actors.alriza, '/api/admin/billing/' + saved.statement.id + '/pdf')).status, 200);
 
-    const deletion = require('../utils/billing-deletion');
     let statement = saved.statement;
     if (type.id === 'manual') {
-      let code;
       const actor = actors.alriza;
-      const { challengeId } = await deletion.requestBillingDeletion([statement.id], actor.id, async message => {
-        code = message.body.content.split('\n').find(line => /^\d{6}$/.test(line));
-      });
-      await deletion.confirmBillingDeletion([statement.id], actor.id, challengeId, code);
+      const deleted = await api(actor, '/api/admin/billing/delete', { ids: [statement.id], confirmed: true });
+      assert.equal(deleted.status, 200, await deleted.clone().text());
       const retained = (await require('./workflow').projectSummaries(null, undefined, saved.projectId)).projects[0];
       assert.deepEqual(retained.bills, []);
       assert.equal(retained.remaining, '4250.50');
@@ -86,9 +82,8 @@ module.exports = async ({ D, actors, api, today }) => {
       confirmed: true, paymentDetails: { paymentMode: 'cash', paymentDate: today, reference: `MANUAL-BILL-${D.id()}` }
     });
     assert.equal(paid.status, 200, await paid.clone().text());
-    await assert.rejects(deletion.requestBillingDeletion([statement.id], actors.alriza.id, () => {
-      throw new Error('Paid bills must not send a deletion code');
-    }), error => error.statusCode === 409);
+    const blocked = await api(actors.alriza, '/api/admin/billing/delete', { ids: [statement.id], confirmed: true });
+    assert.equal(blocked.status, 409);
     const verified = (await require('./workflow').projectSummaries(null, undefined, saved.projectId)).projects[0];
     assert.equal(verified.remaining, '0.00');
     assert.equal(verified.receipts.length, 1);
