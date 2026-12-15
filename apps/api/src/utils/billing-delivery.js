@@ -26,7 +26,9 @@ async function deliver(id, { recipient, note, cc, previousSentAt = null, automat
     if (previousSentAt !== sentAt) throw Object.assign(new Error('This statement was already submitted for email. Reopen Send to Client to review and send again.'), { statusCode: 409 });
     const delivery = await send({ bill: serializeBill(row), recipient, note, cc });
     await row.update({ emailSentAt: new Date(Math.max(Date.now(), (row.emailSentAt ? new Date(row.emailSentAt).getTime() : 0) + 1)), emailSentTo: recipient }, { transaction, logging: false });
-    await require('./record-activity').recordBilling(row, actorId, 'billing.sent', transaction, { recipient });
+    await require('./record-activity').recordBilling(row, actorId, 'billing.sent', transaction, {
+      recipient, title: row.document.title, amount: row.document.amountDue ?? row.document.total
+    });
     return { statement: serializeBill(row), ...delivery };
   });
 }

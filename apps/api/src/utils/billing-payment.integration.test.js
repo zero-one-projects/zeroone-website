@@ -36,6 +36,68 @@ test('billing due reminders, expired public links, payment confirmation, and cus
       ids.push(row.id);
     }
     assert.equal((await fetch(base + '/api/admin/billing/payment-reminders')).status, 401);
+    const clientResponse = await fetch(base + '/api/admin/clients', {
+      method: 'POST', headers, body: JSON.stringify({ clientName: 'Edit history client', clientEmail: 'target@example.test' })
+    });
+    assert.equal(clientResponse.status, 201);
+    const { client } = await clientResponse.json();
+    const draftDocument = createManualBillingDocument({
+      clientName: client.clientName, clientEmail: client.clientEmail, title: 'First title', issuedOn: today,
+      dueOn: dates[2], items: [{ description: 'Manual upgrade', quantity: 1, unitPrice: 100 }]
+    });
+    const draft = await BillingStatement.create({ clientId: client.id, period: draftDocument.period, document: draftDocument });
+    ids.push(draft.id);
+    const patch = (id, changes) => fetch(base + '/api/admin/billing/' + id, {
+      method: 'PATCH', headers, body: JSON.stringify(changes)
+    });
+    const list = await (await request(`?clientId=${client.id}`)).json();
+    assert.equal(list.statements[0].canEdit, true);
+    assert.equal(list.statements[0].canEditAmount, true);
+    const { editVersion } = list.statements[0];
+    assert.equal((await patch(draft.id, { version: editVersion, clientId: 'unrelated' })).status, 400);
+    const patched = await patch(draft.id, { version: editVersion, title: 'Corrected title', notes: 'Revised details', amount: '130.50' });
+    assert.equal(patched.status, 200, await patched.clone().text());
+    const revised = (await patched.json()).statement;
+    assert.equal(revised.clientId, client.id);
+    assert.equal(revised.document.amountDue, 130.50);
+    assert.equal(revised.document.notes, 'Revised details');
+    assert.equal((await patch(draft.id, { version: editVersion, notes: 'Stale' })).status, 409);
+    let releaseDelivery;
+    let startDelivery;
+    const started = new Promise(resolve => { startDelivery = resolve; });
+    const holding = new Promise(resolve => { releaseDelivery = resolve; });
+    const mailer = mock.method(require('./billing-email'), 'sendBillingEmail', async ({ bill }) => {
+      startDelivery();
+      await holding;
+      assert.equal(bill.document.title, 'Corrected title');
+      assert.equal(bill.document.amountDue, 130.50);
+      return { linkIncluded: true };
+    });
+    const inProgress = request(`/${draft.id}/send`, { recipient: client.clientEmail });
+    await Promise.race([started, inProgress.then(async response => {
+      assert.fail('Send did not reach the mailer: ' + await response.text());
+    })]);
+    const racingEdit = patch(draft.id, { version: revised.editVersion, title: 'Too late' });
+    releaseDelivery();
+    assert.equal((await inProgress).status, 200);
+    assert.equal((await racingEdit).status, 409);
+    assert.equal((await patch(draft.id, { version: revised.editVersion, title: 'Too late' })).status, 409);
+    mailer.mock.restore();
+
+    const legacy = await BillingStatement.create({
+      clientId: client.id, period: draftDocument.period, document: { ...draftDocument, title: 'Earlier bill' },
+      emailSentAt: new Date(), emailSentTo: client.clientEmail
+    });
+    ids.push(legacy.id);
+    const historyResponse = await fetch(base + `/api/admin/clients/${client.id}/details/history`, { headers });
+    assert.equal(historyResponse.status, 200, await historyResponse.clone().text());
+    const history = (await historyResponse.json()).entries;
+    const events = history.filter(entry => entry.label === 'Billing statement emailed');
+    assert.equal(events.length, 2);
+    assert(events.some(entry => entry.changedBy === user.name && entry.details.some(detail => detail.value === 'Corrected title')));
+    assert(events.some(entry => entry.changedBy === 'Sender unavailable' && entry.details.some(detail => detail.value === 'Earlier bill')));
+    assert(events.every(entry => entry.details.some(detail => detail.label === 'Recipient' && detail.value === client.clientEmail)));
+
     const reminders = await (await request('/payment-reminders')).json();
     assert(reminders.statements.some(row => row.id === ids[0]));
     assert(reminders.statements.some(row => row.id === ids[1]));
@@ -58,6 +120,7 @@ test('billing due reminders, expired public links, payment confirmation, and cus
     assert.equal(repeated.paidAt, statement.paidAt);
     const futurePaid = await request(`/${ids[2]}/paid`, { confirmed: true, paymentDetails: { paymentMode: 'cash', paymentDate: today, reference: 'PAID-TEST-' + ids[2] } });
     assert.equal(futurePaid.status, 200);
+    assert.equal((await patch(ids[0], { title: 'Paid statement', version: editVersion })).status, 409);
     assert.equal((await request('/delete', { ids: [ids[0]], confirmed: true })).status, 409);
     assert.equal((await request('/delete', { ids: [ids[1], ids[2]], confirmed: true })).status, 409);
     assert(await BillingStatement.findByPk(ids[1], { logging: false }));

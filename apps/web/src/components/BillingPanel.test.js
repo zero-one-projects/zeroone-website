@@ -52,13 +52,27 @@ test('custom development offers milestone reminders and external monthly billing
 });
 
 test('sending a saved statement reviews the client email and submits only on Send Email', async () => {
-  const bill = { id: 9, reference: 'BILL-2026-00009', period: '2026-10', document: { clientName: 'Example client', clientEmail: 'client@example.com', title: 'Website', total: 100, currency: 'PHP', dueOn: '2099-11-06' } };
+  const bill = { id: 9, canEdit: true, editVersion: 'v1', reference: 'BILL-2026-00009', period: '2026-10', document: { clientName: 'Example client', clientEmail: 'client@example.com', title: 'Website', total: 100, currency: 'PHP', issuedOn: '2026-10-01', dueOn: '2099-11-06' } };
   HTMLDialogElement.prototype.showModal = jest.fn(function () { this.setAttribute('open', ''); }); HTMLDialogElement.prototype.close = jest.fn(function () { this.removeAttribute('open'); });
+  let current = bill;
   global.fetch = jest.fn(async (url, options = {}) => {
-    if (options.method === 'POST') return { ok: true, json: async () => ({ statement: { ...bill, emailSentAt: '2026-10-30T08:00:00.000Z', emailSentTo: 'client@example.com' }, message: 'Billing statement submitted to Microsoft 365.' }) };
-    return { ok: true, json: async () => url.endsWith('/subscriptions') ? { subscriptions: [] } : { statements: [bill], total: 1 } };
+    if (options.method === 'PATCH') {
+      const { title } = JSON.parse(options.body);
+      current = { ...current, document: { ...current.document, title }, editVersion: 'v2' };
+      return respond({ statement: current, message: 'Billing statement updated.' });
+    }
+    if (options.method === 'POST') return { ok: true, json: async () => ({ statement: { ...current, emailSentAt: '2026-10-30T08:00:00.000Z', emailSentTo: 'client@example.com' }, message: 'Billing statement submitted to Microsoft 365.' }) };
+    return { ok: true, json: async () => url.endsWith('/subscriptions') ? { subscriptions: [] } : { statements: [current], total: 1 } };
   });
   render(<BillingPanel token="test-admin" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit BILL-2026-00009' }));
+  const editor = within(screen.getByRole('dialog', { name: 'Edit Bill' }));
+  fireEvent.change(editor.getByLabelText('Billing title'), { target: { value: 'Revised website' } });
+  fireEvent.click(editor.getByRole('button', { name: 'Save Changes' }));
+  expect(await screen.findByText('Revised website')).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/billing/9'), expect.objectContaining({
+    method: 'PATCH', body: JSON.stringify({ version: 'v1', title: 'Revised website' })
+  }));
   fireEvent.click(await screen.findByRole('button', { name: 'Send to Client' }));
   expect(screen.getByRole('dialog', { name: 'Send billing statement' })).toHaveTextContent('billing@zerooneitinc.com');
   expect(screen.getByLabelText('Client email')).toHaveValue('client@example.com');
@@ -68,6 +82,7 @@ test('sending a saved statement reviews the client email and submits only on Sen
   await screen.findByText('Billing statement submitted to Microsoft 365.');
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/billing/9/send'), expect.objectContaining({ method: 'POST', body: JSON.stringify({ recipient: 'client@example.com', cc: 'accounts@example.com, manager@example.com', note: '', previousSentAt: null }) }));
   expect(screen.queryByRole('dialog', { name: 'Send billing statement' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Edit BILL-2026-00009' })).toBeDisabled();
 });
 
 test('bulk billing deletion confirms the selection and records remarks in history', async () => {

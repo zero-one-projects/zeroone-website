@@ -12,6 +12,7 @@ async function list(kind, id, requestedPage, projects = []) {
   if (kind === 'project') scopes.push('a.project_id=:id');
   if (kind === 'client') {
     scopes.push("((a.entity_kind IN ('quotation', 'billing') OR a.action='link_client') AND JSON_UNQUOTE(JSON_EXTRACT(a.after_value, '$.clientId'))=:id)");
+    scopes.push("(a.entity_kind='billing' AND a.action='billing.sent' AND EXISTS (SELECT 1 FROM billing_statements b WHERE CAST(b.id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin=a.entity_id AND b.client_id=:id))");
     if (projectIds.length) {
       values.projectIds = projectIds;
       scopes.push(`(a.project_id IN (:projectIds) AND (a.entity_kind='billing' OR a.action IN
@@ -65,7 +66,15 @@ async function list(kind, id, requestedPage, projects = []) {
         'reference', p.transaction_reference, 'payment_date', p.paid_on), 0
     FROM quotation_payment_proofs p JOIN quotations q ON q.id=p.quotation_id
     WHERE (${linkedQuotes})` : '';
-  const source = `(${audits}${payments}${historicalQuotations}${signedContracts}${proofs}) AS activity`;
+  const historicalBilling = kind === 'client' ? ` UNION ALL
+    SELECT CONCAT('billing-sent:', b.id), b.email_sent_at, 'Sender unavailable', 'billing.sent', NULL,
+      JSON_OBJECT('billingReference', CONCAT('BILL-', DATE_FORMAT(DATE_ADD(b.created_at, INTERVAL 8 HOUR), '%Y-Z01-%Y%m%d-'), b.id),
+        'title', JSON_UNQUOTE(JSON_EXTRACT(b.document, '$.title')), 'recipient', b.email_sent_to), b.id
+    FROM billing_statements b
+    WHERE b.client_id=:id AND b.email_sent_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM finance_audits a
+        WHERE a.entity_kind='billing' AND a.action='billing.sent' AND a.entity_id=CAST(b.id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_bin)` : '';
+  const source = `(${audits}${payments}${historicalQuotations}${signedContracts}${proofs}${historicalBilling}) AS activity`;
   const { count } = await D.one(`SELECT COUNT(*) AS count FROM ${source}`, values);
   const total = Number(count);
   const page = Math.min(Math.max(Number.parseInt(requestedPage, 10) || 1, 1), Math.max(Math.ceil(total / pageSize), 1));
@@ -75,7 +84,7 @@ async function list(kind, id, requestedPage, projects = []) {
     const after = D.json(row.data) || {};
     const isPayment = row.action === 'quotation.payment_verified';
     if (isPayment) after.projectTitle = quoteProjects.get(String(after.quotationId))?.title || after.projectTitle;
-    return { id: row.action === 'quotation.created' ? `quotation:${after.quotationId}` : row.sortId || row.id,
+    return { id: row.action === 'quotation.created' ? `quotation:${after.quotationId}` : String(row.id).startsWith('billing-sent:') ? row.id : row.sortId || row.id,
       changedAt: row.changedAt, changedBy: row.changedBy || (isPayment ? 'Payment verifier' : 'Client'),
       action: row.action, before: D.json(row.prior) || {}, after };
   });
@@ -143,7 +152,7 @@ const actionLabels = {
   'billing.created': 'Billing statement created', 'billing.payment_confirmed': 'Billing payment confirmed',
   'billing.payment_details_saved': 'Billing payment details recorded',
   'billing.linked': 'Billing statement linked', 'billing.shared': 'Billing link enabled', 'billing.unshared': 'Billing link disabled',
-  'billing.sent': 'Billing statement emailed', 'billing.deleted': 'Billing statement deleted',
+  'billing.sent': 'Billing statement emailed', 'billing.updated': 'Billing statement updated', 'billing.deleted': 'Billing statement deleted',
   'quotation.updated': 'Quotation updated', 'quotation.shared': 'Quotation link enabled', 'quotation.unshared': 'Quotation link disabled',
   'quotation.contract_confirmed': 'Signed agreement confirmed', 'quotation.client_approved': 'Client approved',
   'quotation.client_signed': 'Client signed agreement', 'quotation.proof_submitted': 'Payment proof submitted',

@@ -93,7 +93,7 @@ router.get('/', async (req, res, next) => {
     const blocked = await require('../utils/billing-deletion').blockedBillingDeletionIds(rows);
     return res.json({ statements: rows.map(row => ({
       ...serializeBill(row), clientType: clients.find(client => client.id === row.clientId)?.type,
-      canDelete: !blocked.has(row.id)
+      canDelete: !blocked.has(row.id), ...require('../utils/billing-edit').editOptions(row, blocked.has(row.id))
     })), total: count, page });
   } catch (error) { return next(error); }
 });
@@ -105,6 +105,10 @@ router.post('/', async (req, res, next) => {
     if (error.name === 'SequelizeUniqueConstraintError') return res.status(409).json({ message: 'A bill already exists for this subscription and month. Download it from the saved billing list.' });
     return next(error);
   }
+});
+router.patch('/:id', async (req, res, next) => {
+  try { return res.json(await require('../utils/billing-edit').edit(req.params.id, req.body, req.user.sub)); }
+  catch (error) { return next(error); }
 });
 router.patch('/:id/client',async(req,res,next)=>{
  try{

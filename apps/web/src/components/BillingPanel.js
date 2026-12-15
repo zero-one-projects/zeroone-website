@@ -7,6 +7,7 @@ import ConfirmModal from './ConfirmModal';
 import Toast from './Toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BillingDeleteDialog from './BillingDeleteDialog';
+import BillingEditDialog from './BillingEditDialog';
 import BillingDeletionHistory from './BillingDeletionHistory';
 import ClientBillGenerator from './ClientBillGenerator';
 import ClientBillingSetup from './ClientBillingSetup';
@@ -95,6 +96,7 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
   const [preview, setPreview] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
   const [deleteSelection, setDeleteSelection] = useState(null);
+  const [editingBill, setEditingBill] = useState(null);
   const selectAll = useRef(null);
   const deletableStatements = statements.filter(canDelete);
   const selectedStatements = deletableStatements.filter(row => selectedIds.includes(row.id));
@@ -173,6 +175,13 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
       }
     } catch (error) { setNotice({ error: true, text: error.message }); setEmailDraft(current => ({ ...current, error: error.message })); }
     finally { setBusy(false); }
+  }
+  function onBillingEdited({ statement, message }) {
+    setStatements(current => current.map(row => row.id === statement.id ? { ...row, ...statement } : row));
+    setEditingBill(null);
+    setNotice({ text: message });
+    setRevision(value => value + 1);
+    window.dispatchEvent(new Event('billing-payment-updated'));
   }
   function onBillingDeleted(payload) {
     window.dispatchEvent(new Event('billing-payment-updated'));
@@ -253,6 +262,10 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
           href={`/admin/clients?type=${bill.clientType || billingClients.find(record => record.id === bill.clientId)?.type || bill.document.businessModel || 'subscription'}&client=${bill.clientId}`} />}
         {canViewProjects && bill.document.billingType && bill.document.financeProjectId &&
           <BillingAction icon="project" label="View Project" href={`/admin/projects?project=${bill.document.financeProjectId}`} />}
+        {!reviewStatement && (bill.canEdit || bill.emailSentAt || bill.emailSentTo) &&
+          <BillingAction icon="edit" label={`Edit ${bill.reference}`}
+            title={bill.emailSentAt || bill.emailSentTo ? 'Editing locked after sending' : 'Edit bill'}
+            disabled={busy || !bill.canEdit || Boolean(bill.emailSentAt || bill.emailSentTo)} onClick={() => setEditingBill(bill)} />}
         <BillingAction icon="view" label="Preview" disabled={busy} onClick={() => pdf(bill, true)} />
         <BillingAction icon="download" label="Download PDF" disabled={busy} onClick={() => pdf(bill)} />
         {!reviewStatement && canDeliver(bill) && <>
@@ -278,6 +291,8 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
       {!reviewStatement && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500"><span>{total} billing statements · Page {page}</span><div className="flex gap-2"><button className={secondary} type="button" disabled={loading || page === 1} onClick={() => setPage(value => value - 1)}>Previous</button><button className={secondary} type="button" disabled={loading || page * 20 >= total} onClick={() => setPage(value => value + 1)}>Next</button></div></div>}
     </section>
     {!client && !reviewStatement && <BillingDeletionHistory request={request} revision={revision} />}
+    {editingBill && <BillingEditDialog bill={editingBill} request={request}
+      onClose={() => setEditingBill(null)} onSaved={onBillingEdited} />}
     {deleteSelection && <BillingDeleteDialog request={request} statements={deleteSelection} onClose={() => setDeleteSelection(null)} onDeleted={onBillingDeleted} />}
     {emailDraft && <dialog ref={emailDialog} aria-label="Send billing statement" className="fixed inset-0 m-auto w-[94vw] max-w-xl rounded-xl border border-slate-200 bg-white p-6 text-slate-950 shadow-xl backdrop:bg-slate-950/60" onCancel={event => { event.preventDefault(); if (!busy) setEmailDraft(null); }}>
       <form onSubmit={sendEmail} className="grid gap-5"><h3 className="text-xl font-bold">Send billing statement</h3><p className="text-sm text-slate-600">{emailDraft.bill.reference} · {emailDraft.bill.document.clientName}</p>
