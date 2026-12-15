@@ -24,6 +24,7 @@ test('billing emails attach the PDF without a statement link and escape client t
     assert.deepEqual(message.ccRecipients, [{ emailAddress: { address: 'billing@zerooneitinc.com', name: 'ZeroOne Billing' } }, { emailAddress: { address: 'accounts@example.com' } }]);
     assert(message.body.content.includes('₱1,402.88')); assert(message.body.content.includes('Advance payment / deduction applied: ₱500.00'));
     assert(message.body.content.includes('&lt;Client&gt;')); assert(!message.body.content.includes('<script>'));
+    assert.match(message.body.content, /full invoiced amount.*bank charges, transfer fees, or remittance fees/);
     assert.doesNotMatch(message.body.content, /View Billing Statement|\/billing\//);
     assert.equal(message.attachments.length, 1);
     assert.equal(message.attachments[0].name, bill.reference + '.pdf');
