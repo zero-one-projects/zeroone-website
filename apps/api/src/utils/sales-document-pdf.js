@@ -2,7 +2,7 @@ const path = require('node:path');
 const PDFDocument = require('pdfkit');
 
 function renderSalesDocumentPdf({
-  reference, title, pdfTitle, email, dates, recipient, recipientHeading, currency,
+  reference, title, pdfTitle, email, dates, recipient, recipientHeading, recipientSideTitle, currency,
   arranged = false, issuer, footer
 }, draw) {
   return new Promise((resolve, reject) => {
@@ -26,12 +26,16 @@ function renderSalesDocumentPdf({
       const heading = label => {
         if (pdf.y > pdf.page.height - 95) pdf.addPage();
         pdf.moveDown(0.8);
+        const top = pdf.y;
         text(label, { bold: true, size: 13, color: '#514568' });
         pdf.moveDown(0.25);
+        return top;
       };
       const row = (label, value) => text(label + '  ·  ' + value);
       const left = 42;
       const width = pdf.page.width - 2 * left;
+      const split = left + width * 0.52;
+      const rightWidth = left + width - split;
       const divider = () => {
         pdf.moveTo(left, pdf.y).lineTo(left + width, pdf.y).lineWidth(0.6).strokeColor('#c7b7de').stroke();
       };
@@ -64,8 +68,6 @@ function renderSalesDocumentPdf({
 
       pdf.image(path.resolve(__dirname, '../assets/contract-logo.png'), left, 30, { fit: [136, 64] });
       if (arranged) {
-        const split = left + width * 0.52;
-        const rightWidth = left + width - split;
         pdf.x = split;
         pdf.y = 42;
         text(title, { bold: true, size: 24, color: '#514568', align: 'right', width: rightWidth });
@@ -84,9 +86,17 @@ function renderSalesDocumentPdf({
         text(reference, { bold: true });
         text(dates.filter(Boolean).join('  ·  '));
       }
-      heading(recipientHeading);
+      const recipientTop = heading(recipientHeading);
       if (arranged) {
-        text(recipient.filter(Boolean).join('\n'), { width: width * 0.52 });
+        text(recipient.filter(Boolean).join('\n'), { width: split - left - 12 });
+        if (recipientSideTitle) {
+          const recipientBottom = pdf.y;
+          pdf.x = split;
+          pdf.y = recipientTop;
+          text(recipientSideTitle, { bold: true, size: 13, color: '#514568', align: 'right', width: rightWidth });
+          pdf.x = left;
+          pdf.y = Math.max(pdf.y, recipientBottom);
+        }
       } else {
         recipient.forEach(value => text(value));
       }

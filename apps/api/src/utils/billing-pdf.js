@@ -29,12 +29,11 @@ function renderBillingPdf({ reference, document: bill }) {
     reference: 'Billing number ' + reference, title: 'Billing Statement', pdfTitle: reference,
     issuer: ['From', 'ZeroOne IT Inc.', 'Zone 12, Alta Tierra Tiguma, Pagadian City',
       '0919-079-7137', 'billing@zerooneitinc.com', 'TIN 801-375-987-00000'],
-    recipientHeading: 'Bill To', arranged: true, footer: 'zerooneitinc.com',
+    recipientHeading: 'Bill To', recipientSideTitle: bill.title, arranged: true, footer: 'zerooneitinc.com',
     recipient: [bill.clientName, bill.clientCompany, bill.clientAddress, bill.clientEmail],
     dates: ['Issue date ' + date(bill.issuedOn), 'Due date ' + date(bill.dueOn)]
   }, ({ pdf, text, heading, scope, divider, columns }) => {
     pdf.moveDown(0.5);
-    text(bill.title);
     text(bill.rateQuotationReference && `Agreed rate: ${bill.rateQuotationReference} · Effective ${bill.rateEffectiveOn}`);
 
     const left = pdf.page.margins.left;
