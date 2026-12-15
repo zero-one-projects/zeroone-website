@@ -81,7 +81,7 @@ test('billing PDF shows the project charge beside scope-only descriptions', asyn
   const document = {
     kind: 'manual', billingKind: 'manual_project', billingTypeLabel: 'Manual Billing',
     title: 'Project upgrade', clientName: 'Sample Client', currency: 'PHP', subtotal: 1200,
-    total: 1200, advancePayment: 200, amountDue: 1000, taxTreatment: 'non_vat',
+    total: 1200, advancePayment: 200, amountDue: 1000, taxTreatment: 'non_vat', notes: 'Sample billing note',
     items: [{ description: 'Manual Billing', quantity: 1, unitPrice: 1200, amount: 1200 }],
     projectFeatures: [{ category: 'Admin Dashboard', title: 'Reports' }]
   };
@@ -91,6 +91,7 @@ test('billing PDF shows the project charge beside scope-only descriptions', asyn
   assert.match(text, /Bill To Sample Client Project Name Project upgrade/);
   assert.match(text, /Amount Description ₱1,200\.00 Admin Dashboard Reports/);
   assert.match(text, /₱1,000\.00 Total Amount Due/);
+  assert.match(text, /Notes Sample billing note Payment method:/);
   assert.doesNotMatch(text, /Manual Billing|Quantity|Unit price/);
 });
 

@@ -98,15 +98,15 @@ function renderBillingPdf({ reference, document: bill }) {
     divider();
     if (hasDeduction && bill.deductionNote) text(`Deduction details: ${bill.deductionNote}`);
 
+    if (bill.notes) {
+      heading('Notes');
+      text(bill.notes);
+    }
     heading('Payment method:');
     const instructions = billingPaymentInstructions(bill.currency, bill.paymentInstructions);
     for (const line of instructions.split('\n')) {
       const match = line.match(/^(Bank(?: name)?|Account type|Account name|Account number|Swift code)\s*:\s*(.*)$/i);
       text(match ? `${paymentLabels[match[1].toLowerCase()]} ${match[2]}` : line, { size: 10 });
-    }
-    if (bill.notes) {
-      heading('Notes');
-      text(bill.notes);
     }
     pdf.moveDown();
     if (bill.billingKind === 'monthly' || bill.kind !== 'manual') {
