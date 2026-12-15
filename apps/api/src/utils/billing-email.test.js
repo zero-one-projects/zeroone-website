@@ -1,10 +1,10 @@
 const { test, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { MailConfig } = require('../models');
-const { sendBillingEmail, publicBillingUrl, billingCcRecipients } = require('./billing-email');
+const { sendBillingEmail, billingCcRecipients } = require('./billing-email');
 const { createManualBillingDocument } = require('./billing');
 const bill = { reference: 'BILL-2026-00001', sharePath: `/api/billing/${'a'.repeat(64)}/pdf`, document: createManualBillingDocument({ clientName: '<Client>', title: 'Website', advancePayment: 500, issuedOn: '2026-10-30', dueOn: '2026-11-06', items: [{ description: 'Development', quantity: 1, unitPrice: 1699 }], taxRate: 12 }) };
-test('billing emails use the billing mailbox, attach the PDF, and escape client text', async () => {
+test('billing emails attach the PDF without a statement link and escape client text', async () => {
   const previous = process.env.CLIENT_WEB_URL;
   process.env.CLIENT_WEB_URL = 'https://zerooneitinc.com';
   mock.method(MailConfig, 'findOne', async () => ({ tenantId: 'test-tenant', clientId: 'test-client', clientSecret: 'test-secret', senderEmail: 'info@zerooneitinc.com' }));
@@ -14,7 +14,7 @@ test('billing emails use the billing mailbox, attach the PDF, and escape client 
     return String(url).includes('oauth2') ? { ok: true, json: async () => ({ access_token: 'test-token' }) } : { ok: true, status: 202 };
   });
   try {
-    assert.deepEqual(await sendBillingEmail({ bill, recipient: 'client@example.com', note: '<script>test</script>', cc: 'accounts@example.com; CLIENT@example.com, accounts@example.com' }), { linkIncluded: true });
+    assert.deepEqual(await sendBillingEmail({ bill, recipient: 'client@example.com', note: '<script>test</script>', cc: 'accounts@example.com; CLIENT@example.com, accounts@example.com' }), { linkIncluded: false });
     assert.match(requests[1].url, /users\/billing%40zerooneitinc.com\/sendMail$/);
     const payload = JSON.parse(requests[1].options.body), message = payload.message;
     assert.equal(payload.saveToSentItems, true);
@@ -24,15 +24,11 @@ test('billing emails use the billing mailbox, attach the PDF, and escape client 
     assert.deepEqual(message.ccRecipients, [{ emailAddress: { address: 'billing@zerooneitinc.com', name: 'ZeroOne Billing' } }, { emailAddress: { address: 'accounts@example.com' } }]);
     assert(message.body.content.includes('₱1,402.88')); assert(message.body.content.includes('Advance payment / deduction applied: ₱500.00'));
     assert(message.body.content.includes('&lt;Client&gt;')); assert(!message.body.content.includes('<script>'));
-    assert(message.body.content.includes(`https://zerooneitinc.com/billing/${'a'.repeat(64)}`));
+    assert.doesNotMatch(message.body.content, /View Billing Statement|\/billing\//);
+    assert.equal(message.attachments.length, 1);
+    assert.equal(message.attachments[0].name, bill.reference + '.pdf');
     assert.equal(Buffer.from(message.attachments[0].contentBytes, 'base64').subarray(0, 5).toString(), '%PDF-');
   } finally { mock.restoreAll(); if (previous === undefined) delete process.env.CLIENT_WEB_URL; else process.env.CLIENT_WEB_URL = previous; }
-});
-test('local development omits localhost client links', () => {
-  const previous = process.env.CLIENT_WEB_URL;
-  try {
-    for (const value of ['http://localhost:3000', 'https://localhost', 'javascript:alert(1)']) { process.env.CLIENT_WEB_URL = value; assert.equal(publicBillingUrl(bill.sharePath), null); }
-  } finally { if (previous === undefined) delete process.env.CLIENT_WEB_URL; else process.env.CLIENT_WEB_URL = previous; }
 });
 test('Graph rejection reports a billing send failure', async () => {
   mock.method(MailConfig, 'findOne', async () => ({ tenantId: 'test', clientId: 'test', clientSecret: 'test', senderEmail: 'info@example.com' }));

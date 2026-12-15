@@ -71,15 +71,18 @@ test('billing due reminders, expired public links, payment confirmation, and cus
       await holding;
       assert.equal(bill.document.title, 'Corrected title');
       assert.equal(bill.document.amountDue, 130.50);
-      return { linkIncluded: true };
+      assert.equal(bill.sharePath, null);
+      return { linkIncluded: false };
     });
     const inProgress = request(`/${draft.id}/send`, { recipient: client.clientEmail });
     await Promise.race([started, inProgress.then(async response => {
-      assert.fail('Send did not reach the mailer: ' + await response.text());
+      assert.fail('Send did not reach the mailer: ' + await response.clone().text());
     })]);
     const racingEdit = patch(draft.id, { version: revised.editVersion, title: 'Too late' });
     releaseDelivery();
-    assert.equal((await inProgress).status, 200);
+    const sent = await inProgress;
+    assert.equal(sent.status, 200);
+    assert.equal((await sent.json()).statement.sharePath, null);
     assert.equal((await racingEdit).status, 409);
     assert.equal((await patch(draft.id, { version: revised.editVersion, title: 'Too late' })).status, 409);
     mailer.mock.restore();
