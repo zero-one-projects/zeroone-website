@@ -3,7 +3,7 @@ const PDFDocument = require('pdfkit');
 
 function renderSalesDocumentPdf({
   reference, title, pdfTitle, email, dates, recipient, recipientHeading, recipientAside, currency,
-  arranged = false, issuer, footer
+  arranged = false, issuer, issuerLabel, footer
 }, draw) {
   return new Promise((resolve, reject) => {
     const pdf = new PDFDocument({
@@ -21,7 +21,9 @@ function renderSalesDocumentPdf({
       const money = value => (currency || 'PHP') + ' ' + numbers.format(Number(value) || 0);
       const text = (value, options = {}) => {
         if (value) pdf.font(options.bold ? 'Bold' : 'Body').fillColor(options.color || '#172033')
-          .fontSize(options.size || 11).text(value, { lineGap: 3, align: options.align, width: options.width });
+          .fontSize(options.size || 11).text(value, {
+            lineGap: 3, align: options.align, width: options.width, continued: options.continued
+          });
       };
       const heading = label => {
         if (pdf.y > pdf.page.height - 95) pdf.addPage();
@@ -79,7 +81,8 @@ function renderSalesDocumentPdf({
         'Zero One Information Technology Inc.', 'Zone 12, Alta Tierra, Tiguma, Pagadian City',
         email + ' | +63 919 079 7137', 'TIN & Branch Code 801-375-987-00000'
       ];
-      issuerLines.forEach((line, index) => text(line, { bold: index === 0 }));
+      if (issuerLabel) text(issuerLabel + ' ', { bold: true, continued: true });
+      issuerLines.forEach((line, index) => text(line, { bold: !issuerLabel && index === 0 }));
       if (!arranged) {
         pdf.moveDown();
         text(title, { bold: true, size: 24, color: '#514568' });
