@@ -38,7 +38,8 @@ function renderBillingPdf({ reference, document: bill }) {
 
     const left = pdf.page.margins.left;
     const width = pdf.page.width - left - pdf.page.margins.right;
-    const fractions = nonVat ? [0.51, 0.12, 0.18, 0.19] : [0.44, 0.12, 0.16, 0.09, 0.19];
+    const fractions = !items.length ? [0.81, 0.19]
+      : nonVat ? [0.51, 0.12, 0.18, 0.19] : [0.44, 0.12, 0.16, 0.09, 0.19];
     const cellWidths = fractions.map(fraction => width * fraction);
     function itemRow([description, ...values], bold = false) {
       if (pdf.y > pdf.page.height - 76) pdf.addPage();
@@ -63,13 +64,20 @@ function renderBillingPdf({ reference, document: bill }) {
       pdf.moveDown(0.45);
       divider();
       pdf.moveDown(0.35);
-      const labels = ['Description'];
-      if (items.length) labels.push('Quantity', 'Unit price', ...(!nonVat ? ['Tax'] : []), 'Amount');
+      const labels = ['Description', ...(items.length ? ['Quantity', 'Unit price', ...(!nonVat ? ['Tax'] : [])] : []), 'Amount'];
       itemRow(labels, true);
       divider();
       if (bill.projectFeatures?.length) {
         pdf.moveDown(0.35);
-        scope(bill.projectFeatures);
+        if (!items.length) {
+          if (pdf.y > pdf.page.height - 76) pdf.addPage();
+          const y = pdf.y;
+          pdf.x = left + cellWidths[0];
+          text(money(bill.subtotal ?? bill.total), { align: 'right', width: cellWidths[1] - 5 });
+          pdf.x = left;
+          pdf.y = y;
+        }
+        scope(bill.projectFeatures, undefined, { width: items.length ? undefined : cellWidths[0] - 7 });
       }
       pdf.moveDown(0.35);
       for (const item of items) {

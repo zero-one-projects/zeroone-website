@@ -52,17 +52,17 @@ function renderSalesDocumentPdf({
         if (pdf.page === page) pdf.y = Math.max(pdf.y, end);
         pdf.x = left;
       };
-      const scope = (features, prices = new Map()) => {
+      const scope = (features, prices = new Map(), { width } = {}) => {
         const groups = new Set();
         for (const feature of features) {
           if (feature.category && !groups.has(feature.category)) {
             groups.add(feature.category);
-            text(feature.category, { bold: true });
+            text(feature.category, { bold: true, width });
           }
           const price = prices.get(feature.id);
-          text([feature.title, price > 0 && money(price)].filter(Boolean).join('  ·  '));
-          for (const name of feature.subFeatures || []) text(name);
-          text(feature.description);
+          text([feature.title, price > 0 && money(price)].filter(Boolean).join('  ·  '), { width });
+          for (const name of feature.subFeatures || []) text(name, { width });
+          text(feature.description, { width });
         }
       };
 

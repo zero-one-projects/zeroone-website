@@ -74,6 +74,24 @@ test('reference-style PDF fits a typical bill on one page and paginates long ite
   assert(multiple.getPageCount() > 1); assert(multiple.getPageCount() < 15);
 });
 
+test('billing PDF shows the project charge beside scope-only descriptions', async () => {
+  const { PDFDocument } = require('pdf-lib');
+  const { generatedPdfText } = require('./pdf-text.test-helper');
+  const { renderBillingPdf } = require('./billing-pdf');
+  const document = {
+    kind: 'manual', billingKind: 'manual_project', billingTypeLabel: 'Manual Billing',
+    title: 'Project upgrade', clientName: 'Sample Client', currency: 'PHP', subtotal: 1200,
+    total: 1200, advancePayment: 200, amountDue: 1000, taxTreatment: 'non_vat',
+    items: [{ description: 'Manual Billing', quantity: 1, unitPrice: 1200, amount: 1200 }],
+    projectFeatures: [{ category: 'Admin Dashboard', title: 'Reports' }]
+  };
+  const pdf = await PDFDocument.load(await renderBillingPdf({ reference: 'BILL-SCOPE', document }));
+  const text = generatedPdfText(pdf);
+  assert.match(text, /Amount Description ₱1,200\.00 Admin Dashboard Reports/);
+  assert.match(text, /₱1,000\.00 Total Amount Due/);
+  assert.doesNotMatch(text, /Manual Billing|Quantity|Unit price/);
+});
+
 test('billing numbers use the creation date in Manila and an unpadded record number', () => {
   const { serializeBill } = require('./billing');
   const row = { id: 7, createdAt: '2026-10-29T16:30:00.000Z', document: {} };
