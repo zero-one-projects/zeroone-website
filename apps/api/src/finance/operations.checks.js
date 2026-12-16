@@ -8,12 +8,17 @@ module.exports=async({D,S,actors,api,today})=>{
  assert.equal((await api(khalid,'/api/admin/finance')).status,403);
  const before=await D.one('SELECT COUNT(*) n FROM finance_movements');
  const input={name:'PHP savings monitoring fixture',currency:'PHP',reportedBalance:'62801.18',balanceDate:'2026-11-03',replenishTarget:'22519.12'};
- const response=await api(paul,base+'/accounts',{...input,accountEnding:'789-0'});assert.equal(response.status,201,JSON.stringify(await response.clone().json()));const account=await response.json();
+ const accountNumber='000-11-123789-0';
+ assert.equal((await api(paul,base+'/accounts',input)).status,400);
+ assert.equal((await api(paul,base+'/accounts',{...input,accountNumber:'789-0'})).status,400);
+ const response=await api(paul,base+'/accounts',{...input,accountNumber});assert.equal(response.status,201,JSON.stringify(await response.clone().json()));const account=await response.json();
  assert.equal((await api(paul,base+'/accounts/'+account.id,{...input,accountEnding:'111-22-333789-0'},'PATCH')).status,400);
  assert.equal((await api(paul,base+'/accounts/'+account.id,input,'PATCH')).status,200);
  let accounts=(await(await api(khalid,base+'/accounts')).json()).accounts;
  const saved=accounts.find(r=>r.id===account.id);assert.equal(saved.current_balance,'62801.18');assert.equal(saved.expected_balance,'85320.30');assert.equal(saved.ledger_balance,'0.00');
  assert.equal(saved.account_ending,'789-0');
+ assert.equal((await D.one('SELECT account_number FROM finance_account_monitoring WHERE account_id=:id',{id:account.id})).account_number,accountNumber);
+ assert(!JSON.stringify(saved).includes(accountNumber));
  assert.equal((await D.one('SELECT COUNT(*) n FROM finance_movements')).n,before.n);
  assert.equal((await api(khalid,base+'/accounts/'+account.id,input,'PATCH')).status,403);
  const file={id:D.id(),owner_id:paul.id,name:'tracking-receipt.pdf',mime:'application/pdf',sha256:require('crypto').createHash('sha256').update('%PDF-test').digest('hex'),data:Buffer.from('%PDF-test')};await S.insert('finance_files',file);
@@ -55,7 +60,9 @@ module.exports=async({D,S,actors,api,today})=>{
  assert.equal(calculated.expected_balance,'23219.12');
  assert.equal((await require('./workflow').data(alriza)).accounts.find(a=>a.id===account.id).current_balance,'700.00');
  for(const format of ['xlsx','pdf']){const exported=await api(paul,base+'/export/reimbursements?from=2026-02-01&to=2026-02-28&format='+format);assert.equal(exported.status,200);assert((await exported.arrayBuffer()).byteLength>100);}
- assert((await O.history(khalid,account.id)).changes.length>0);
+ const accountHistory=await O.history(khalid,account.id);
+ assert(accountHistory.changes.length>0);
+ assert(!JSON.stringify(accountHistory).includes(accountNumber));
  await D.run('UPDATE users SET is_active=:active WHERE id=:id',{id:khalid.id,active:savedActive});
  console.log('Cash & reimbursement tracking checks passed: scoped permissions, target-only monitoring, historical expenses, recipient separation, receipts, optimistic edits, partial payments, accounting links, no double-counting and exports.');
 };

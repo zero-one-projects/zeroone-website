@@ -654,6 +654,22 @@ test.each(['funds', 'reserve', 'flow'])('%s displays the consolidated Money Flow
  expect(screen.getByRole('heading', { name: 'Account money flow for selected period' })).toBeInTheDocument();
 });
 
+test('Money Flow requires a full account number when adding a savings account', async () => {
+ global.fetch = jest.fn(async () => ({ ok: true, json: async () => payload }));
+ render(<SimpleFinanceWorkspace token="finance" section="flow" />);
+ fireEvent.click(await screen.findByRole('button', { name: 'Add Savings Account' }));
+ const form = within(screen.getByRole('heading', { name: 'Add savings account' }).closest('form'));
+ fireEvent.change(form.getByLabelText('Account name'), { target: { value: 'Example bank account' } });
+ const accountNumber = form.getByLabelText('Account number');
+ expect(accountNumber).toBeRequired();
+ expect(accountNumber.checkValidity()).toBe(false);
+ fireEvent.change(accountNumber, { target: { value: '000-11-123789-0' } });
+ fireEvent.click(form.getByRole('button', { name: 'Save record' }));
+ await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/finance-operations/accounts'), expect.objectContaining({
+  method: 'POST', body: expect.stringContaining('"accountNumber":"000-11-123789-0"')
+ })));
+});
+
 test('Money Flow groups pending and allocated receipts by project', async () => {
  const other = { ...project, id: 'already-allocated', title: 'Completed project' };
  const receipt = { projectId: project.id, currency: 'PHP', amount: '1000.25', net: '990.25', allocated: false };

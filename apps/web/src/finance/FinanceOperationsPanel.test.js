@@ -4,7 +4,7 @@ import { WorkspaceNavigation } from './navigation';
 const original=global.fetch;
 const ok=payload=>({ok:true,json:async()=>payload});
 afterEach(()=>{global.fetch=original;});
-const bank={id:'bank-test',name:'PHP Savings',currency:'PHP',current_balance:'62801.18',replenish_target:'22519.12',expected_balance:'85320.30',ledger_balance:'0.00',reported_balance:'62801.18',balance_date:'2026-11-03',updated_at:'2026-11-13T01:00:00Z'};
+const bank={id:'bank-test',name:'PHP Savings',kind:'bank',currency:'PHP',current_balance:'62801.18',replenish_target:'22519.12',expected_balance:'85320.30',ledger_balance:'0.00',reported_balance:'62801.18',balance_date:'2026-11-03',updated_at:'2026-11-13T01:00:00Z'};
 test('archived personal accounts are absent from monitoring cards and tables',async()=>{
  global.fetch=jest.fn(async()=>ok({accounts:[{...bank,name:'AUB business',is_active:1},{...bank,id:'old-personal',name:'Historical personal account',is_active:0}],canEdit:false,canPost:false}));
  render(<FinanceOperationsPanel token="viewer" section="accounts"/>);
@@ -26,11 +26,14 @@ test('operational savings edits submit only monitoring fields through the scoped
  global.fetch=jest.fn(async(url,options={})=>options.method==='PATCH'?ok({message:'Saved'}):ok({accounts:[bank],canEdit:true,canPost:false}));
  render(<FinanceOperationsPanel token="ceo" section="accounts"/>);
  fireEvent.click(await screen.findByRole('button',{name:'Edit Monitoring'}));
- fireEvent.change(screen.getByLabelText('Account ending (last four digits)'),{target:{value:'789-0'}});
+ const accountNumber=screen.getByLabelText('Account number (leave blank to keep current)');
+ expect(accountNumber).toHaveValue('');
+ expect(accountNumber).not.toBeRequired();
+ fireEvent.change(accountNumber,{target:{value:'000-11-123789-0'}});
  fireEvent.change(screen.getByLabelText('Amount to replenish'),{target:{value:'100.00'}});
  fireEvent.submit(screen.getByRole('heading',{name:'Edit savings monitoring'}).closest('form'));
  await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/finance-operations/accounts/bank-test'),expect.objectContaining({method:'PATCH',body:expect.stringContaining('"replenishTarget":"100.00"')})));
- expect(fetch.mock.calls.some(([, request])=>request.method==='PATCH' && JSON.parse(request.body).accountEnding==='789-0')).toBe(true);
+ expect(fetch.mock.calls.some(([, request])=>request.method==='PATCH' && JSON.parse(request.body).accountNumber==='000-11-123789-0')).toBe(true);
  expect(fetch.mock.calls.some(([url])=>url.includes('/movements')||url.includes('/journals'))).toBe(false);
 });
 test('reimbursement tracking shows distinct payer, recipient, partial payments, filters and group summaries',async()=>{

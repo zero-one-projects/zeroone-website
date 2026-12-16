@@ -29,8 +29,12 @@ test('adding a savings account collects only its identity and cannot override th
   expect(screen.queryByLabelText('Balance as of')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Account name'), { target: { value: 'New savings account' } });
   fireEvent.change(screen.getByLabelText('Account currency'), { target: { value: 'USD' } });
+  const accountNumber = screen.getByLabelText('Account number');
+  expect(accountNumber).toBeRequired();
+  expect(accountNumber.checkValidity()).toBe(false);
+  fireEvent.change(accountNumber, { target: { value: '000-11-123789-0' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save Account' }));
-  await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'New savings account', currency: 'USD', reportedBalance: '', replenishTarget: '0.00' })));
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'New savings account', currency: 'USD', accountNumber: '000-11-123789-0', reportedBalance: '', replenishTarget: '0.00' })));
   expect(screen.queryByRole('heading', { name: 'Add savings account' })).not.toBeInTheDocument();
 });
 

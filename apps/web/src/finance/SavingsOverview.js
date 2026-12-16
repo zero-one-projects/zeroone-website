@@ -11,6 +11,7 @@ export default function SavingsOverview({ accounts, onSave }) {
     <div className="finance-actions savings-heading"><div><h2>Savings Overview</h2><p>Savings calculated from recorded income and account deductions, across all currencies.</p></div><button type="button" className="finance-primary admin-brand-surface" onClick={() => setAdding(true)}>Add Savings Account</button></div>
     {adding && <RecordForm title="Add savings account" submit="Save Account" initial={{ name: '', currency: 'PHP' }} fields={[
       F('name', 'Account name'),
+      F('accountNumber', 'Account number'),
       F('currency', 'Account currency', 'select', { options: choices([['PHP', 'PHP — Peso'], ['USD', 'USD — Dollar']]) })
     ]} onSubmit={async values => { await onSave({ ...values, reportedBalance: '', replenishTarget: '0.00' }); setAdding(false); }}>
       <p className="finance-attention">The balance starts at zero and updates from recorded receipts, expense payments, payouts and transfers.</p>

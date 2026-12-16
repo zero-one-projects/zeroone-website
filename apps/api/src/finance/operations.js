@@ -13,6 +13,11 @@ async function accounts(actor, { recordedOnly = false } = {}) {
 }
 async function saveAccount(actor, input, accountId) {
   access(actor, true);
+  const accountNumber = D.text(input.accountNumber ?? '', 'account number', 64, !accountId);
+  const digits = accountNumber.replace(/\D/g, '');
+  if (accountNumber && (digits.length < 5 || !/^\d+(?:[ -]\d+)*$/.test(accountNumber))) {
+    D.fail('Enter the full account number using digits, spaces or hyphens.');
+  }
   return D.sequelize.transaction(async tx => {
     let account;
     if (accountId) account = await D.one('SELECT * FROM finance_accounts WHERE id=:id FOR UPDATE', { id: accountId }, tx);
@@ -20,19 +25,32 @@ async function saveAccount(actor, input, accountId) {
       const id = D.id(), name = D.text(input.name, 'bank account name', 120), currency = D.currency(input.currency);
       if (await D.one('SELECT id FROM finance_accounts WHERE name=:name AND currency=:currency', { name, currency }, tx)) D.fail('This account already exists. Edit its monitoring target.', 409);
       await require('./service').insert('finance_accounts', { id, name, kind: 'bank', currency, bank_details: '', ledger_code: '1010' }, tx);
-      account = { id, name, currency };
+      account = { id, name, currency, kind: 'bank' };
     }
     if (!account) D.fail('Account not found.', 404);
+    if (accountNumber && account.kind !== 'bank') D.fail('Account numbers apply to bank accounts.');
     if (input.name) { const name=D.text(input.name,'account name',120);await D.run('UPDATE finance_accounts SET name=:name WHERE id=:id',{id:account.id,name},tx); }
-    const before = await D.one('SELECT * FROM finance_account_monitoring WHERE account_id=:id', { id: account.id }, tx);
-    const accountEnding = input.accountEnding === undefined ? before?.account_ending ?? null : String(input.accountEnding ?? '').trim() || null;
-    if (accountEnding !== null && !/^(?:[0-9]{4}|[0-9]{3}-[0-9])$/.test(accountEnding)) {
+    const before = await D.one('SELECT account_ending,reported_balance,balance_date,replenish_target,updated_by,updated_at,account_number IS NOT NULL has_account_number FROM finance_account_monitoring WHERE account_id=:id', { id: account.id }, tx);
+    const suppliedEnding = String(input.accountEnding ?? '').trim();
+    if (suppliedEnding && !/^(?:[0-9]{4}|[0-9]{3}-[0-9])$/.test(suppliedEnding)) {
       D.fail('Enter only the last four digits of the account number, with an optional hyphen before the final digit.');
     }
+    let accountEnding = before?.account_ending ?? null;
+    if (accountNumber) accountEnding = accountNumber.match(/\d{3}-\d$/)?.[0] ?? digits.slice(-4);
+    else if (!before?.has_account_number && input.accountEnding !== undefined) accountEnding = suppliedEnding || null;
     const reported = input.reportedBalance === '' || input.reportedBalance == null ? null : D.money(D.cents(input.reportedBalance));
     const balanceDate = reported === null ? null : actualDate(input.balanceDate);
     const target = D.money(D.cents(input.replenishTarget));
     await D.run('INSERT INTO finance_account_monitoring(account_id,account_ending,reported_balance,balance_date,replenish_target,updated_by) VALUES (:id,:accountEnding,:reported,:date,:target,:actor) ON DUPLICATE KEY UPDATE account_ending=:accountEnding,reported_balance=:reported,balance_date=:date,replenish_target=:target,updated_by=:actor,updated_at=NOW(3)', { id: account.id, accountEnding, reported, date: balanceDate, target, actor: actor.id }, tx);
+    if (accountNumber) {
+      try {
+        await D.sequelize.query('UPDATE finance_account_monitoring SET account_number=$accountNumber WHERE account_id=$id', {
+          bind: { accountNumber, id: account.id }, transaction: tx, logging: false
+        });
+      } catch {
+        D.fail('Unable to save the bank account number.', 500);
+      }
+    }
     await D.audit(actor, 'account.monitor', 'account', account.id, { ...before, name: account.name }, { name: input.name || account.name, accountEnding, reportedBalance: reported, balanceDate, replenishTarget: target }, 'Monitoring snapshot and replenishment target only; no cash movement or journal', tx);
     return { id: account.id };
   });
