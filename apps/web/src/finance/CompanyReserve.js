@@ -17,8 +17,15 @@ export default function CompanyReserve({ data, openForm, saveHistoryNote }) {
    rows={banks.filter(({ bank }) => bank?.account).map(({ bank, currency }) => ({ ...bank, id: currency }))}
    emptyMessage="No corporate bank accounts are configured."
    columns={[
-    { key: 'account', label: 'Bank account', render: bank => bank.account.name },
+    { key: 'account', label: 'Savings account', render: bank => <>
+      {bank.account.name}
+      {bank.account.account_ending && <small className="block">ending in {bank.account.account_ending}</small>}
+     </> },
     { key: 'currency', label: 'Currency' },
+    { key: 'reportedBalance', label: 'Reported balance', render: ({ account, currency }) => account.reported_balance == null ? '—' : <>
+      {money(account.reported_balance, currency)}
+      {account.balance_date && <small className="block">As of {String(account.balance_date).slice(0, 10)}</small>}
+     </> },
     { key: 'balance', label: 'Recorded bank balance · all dates', render: bank => money(bank.balance, bank.currency) },
     { key: 'income', label: 'Confirmed income · selected period', render: bank => <>
       {money(bank.income, bank.currency)}

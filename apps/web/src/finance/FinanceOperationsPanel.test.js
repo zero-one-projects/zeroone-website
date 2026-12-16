@@ -26,9 +26,11 @@ test('operational savings edits submit only monitoring fields through the scoped
  global.fetch=jest.fn(async(url,options={})=>options.method==='PATCH'?ok({message:'Saved'}):ok({accounts:[bank],canEdit:true,canPost:false}));
  render(<FinanceOperationsPanel token="ceo" section="accounts"/>);
  fireEvent.click(await screen.findByRole('button',{name:'Edit Monitoring'}));
+ fireEvent.change(screen.getByLabelText('Account ending (last four digits)'),{target:{value:'789-0'}});
  fireEvent.change(screen.getByLabelText('Amount to replenish'),{target:{value:'100.00'}});
  fireEvent.submit(screen.getByRole('heading',{name:'Edit savings monitoring'}).closest('form'));
  await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/finance-operations/accounts/bank-test'),expect.objectContaining({method:'PATCH',body:expect.stringContaining('"replenishTarget":"100.00"')})));
+ expect(fetch.mock.calls.some(([, request])=>request.method==='PATCH' && JSON.parse(request.body).accountEnding==='789-0')).toBe(true);
  expect(fetch.mock.calls.some(([url])=>url.includes('/movements')||url.includes('/journals'))).toBe(false);
 });
 test('reimbursement tracking shows distinct payer, recipient, partial payments, filters and group summaries',async()=>{

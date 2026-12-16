@@ -22,6 +22,16 @@ test('Company Reserve shows distinct banks, actual paid expenses and internal re
  expect(screen.getByRole('heading', { name: 'PHP bank transaction history' })).toBeInTheDocument();
  expect(screen.getByRole('heading', { name: 'USD bank transaction history' })).toBeInTheDocument();
 });
+test('bank summary shows the reported savings, date and masked account ending alongside the recorded balance', () => {
+ const account = { name: 'Example savings', account_ending: '789-0', reported_balance: '124.56', balance_date: '2026-11-03' };
+ const bank = { currency: 'PHP', account, balance: '100.00', history: [] };
+ render(<CompanyReserve data={{ accounts: [], settings: {}, filters: {}, bankMonitoring: [bank] }} openForm={jest.fn()} />);
+ const row = within(screen.getByRole('row', { name: /Example savings/ }));
+ expect(row.getByText('ending in 789-0')).toBeInTheDocument();
+ expect(row.getByText('₱124.56')).toBeInTheDocument();
+ expect(row.getByText('As of 2026-11-03')).toBeInTheDocument();
+ expect(row.getByText('₱100.00')).toBeInTheDocument();
+});
 test('missing routing opens a bank configuration form in the correct currency', () => {
  const openForm = jest.fn();
  render(<CompanyReserve data={{ accounts: [{ id: 'usd', name: 'Dollar', kind: 'bank', currency: 'USD' }, { id: 'php', name: 'Peso', kind: 'bank', currency: 'PHP' }], settings: {}, filters: {} }} openForm={openForm} />);

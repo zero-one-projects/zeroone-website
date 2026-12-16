@@ -8,9 +8,12 @@ module.exports=async({D,S,actors,api,today})=>{
  assert.equal((await api(khalid,'/api/admin/finance')).status,403);
  const before=await D.one('SELECT COUNT(*) n FROM finance_movements');
  const input={name:'PHP savings monitoring fixture',currency:'PHP',reportedBalance:'62801.18',balanceDate:'2026-11-03',replenishTarget:'22519.12'};
- const response=await api(paul,base+'/accounts',input);assert.equal(response.status,201,JSON.stringify(await response.clone().json()));const account=await response.json();
+ const response=await api(paul,base+'/accounts',{...input,accountEnding:'789-0'});assert.equal(response.status,201,JSON.stringify(await response.clone().json()));const account=await response.json();
+ assert.equal((await api(paul,base+'/accounts/'+account.id,{...input,accountEnding:'111-22-333789-0'},'PATCH')).status,400);
+ assert.equal((await api(paul,base+'/accounts/'+account.id,input,'PATCH')).status,200);
  let accounts=(await(await api(khalid,base+'/accounts')).json()).accounts;
  const saved=accounts.find(r=>r.id===account.id);assert.equal(saved.current_balance,'62801.18');assert.equal(saved.expected_balance,'85320.30');assert.equal(saved.ledger_balance,'0.00');
+ assert.equal(saved.account_ending,'789-0');
  assert.equal((await D.one('SELECT COUNT(*) n FROM finance_movements')).n,before.n);
  assert.equal((await api(khalid,base+'/accounts/'+account.id,input,'PATCH')).status,403);
  const file={id:D.id(),owner_id:paul.id,name:'tracking-receipt.pdf',mime:'application/pdf',sha256:require('crypto').createHash('sha256').update('%PDF-test').digest('hex'),data:Buffer.from('%PDF-test')};await S.insert('finance_files',file);

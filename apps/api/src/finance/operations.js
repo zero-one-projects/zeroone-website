@@ -8,7 +8,7 @@ async function people(tx) { return D.rows('SELECT u.id,u.name FROM users u JOIN 
 async function accounts(actor, { recordedOnly = false } = {}) {
   access(actor);
   const reserved = await require('./historical-reconciliation').reservations();
-  const accounts = await D.rows(`SELECT a.id,a.name,a.kind,a.currency,a.is_active,COALESCE((SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0) ledger_balance,x.reported_balance,x.balance_date,COALESCE(x.replenish_target,0) replenish_target,CASE WHEN x.reported_balance IS NULL THEN COALESCE((SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0) ELSE x.reported_balance END current_balance,COALESCE(x.reported_balance,(SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0)+COALESCE(x.replenish_target,0) expected_balance,GREATEST(COALESCE(x.updated_at,a.created_at),COALESCE((SELECT MAX(m.created_at) FROM finance_movements m WHERE m.account_id=a.id),a.created_at)) updated_at FROM finance_accounts a LEFT JOIN finance_account_monitoring x ON x.account_id=a.id WHERE a.is_active=1 ORDER BY a.name`);
+  const accounts = await D.rows(`SELECT a.id,a.name,a.kind,a.currency,a.is_active,COALESCE((SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0) ledger_balance,x.account_ending,x.reported_balance,x.balance_date,COALESCE(x.replenish_target,0) replenish_target,CASE WHEN x.reported_balance IS NULL THEN COALESCE((SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0) ELSE x.reported_balance END current_balance,COALESCE(x.reported_balance,(SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0)+COALESCE(x.replenish_target,0) expected_balance,GREATEST(COALESCE(x.updated_at,a.created_at),COALESCE((SELECT MAX(m.created_at) FROM finance_movements m WHERE m.account_id=a.id),a.created_at)) updated_at FROM finance_accounts a LEFT JOIN finance_account_monitoring x ON x.account_id=a.id WHERE a.is_active=1 ORDER BY a.name`);
   return accounts.map(account => { const amount = reserved.get(`${account.id}:${account.currency}`) || 0; const current = recordedOnly ? account.ledger_balance : account.current_balance; return { ...account, current_balance: current, expected_balance: D.money(Math.round(Number(current) * 100) + D.cents(account.replenish_target)), balance_source: recordedOnly || account.reported_balance == null ? 'transactions' : 'reported', reserved_balance: D.money(amount), available_balance: D.money(Math.round(Number(current) * 100) - amount), balance_verified: account.reported_balance !== null }; });
 }
 async function saveAccount(actor, input, accountId) {
@@ -25,11 +25,15 @@ async function saveAccount(actor, input, accountId) {
     if (!account) D.fail('Account not found.', 404);
     if (input.name) { const name=D.text(input.name,'account name',120);await D.run('UPDATE finance_accounts SET name=:name WHERE id=:id',{id:account.id,name},tx); }
     const before = await D.one('SELECT * FROM finance_account_monitoring WHERE account_id=:id', { id: account.id }, tx);
+    const accountEnding = input.accountEnding === undefined ? before?.account_ending ?? null : String(input.accountEnding ?? '').trim() || null;
+    if (accountEnding !== null && !/^(?:[0-9]{4}|[0-9]{3}-[0-9])$/.test(accountEnding)) {
+      D.fail('Enter only the last four digits of the account number, with an optional hyphen before the final digit.');
+    }
     const reported = input.reportedBalance === '' || input.reportedBalance == null ? null : D.money(D.cents(input.reportedBalance));
     const balanceDate = reported === null ? null : actualDate(input.balanceDate);
     const target = D.money(D.cents(input.replenishTarget));
-    await D.run('INSERT INTO finance_account_monitoring(account_id,reported_balance,balance_date,replenish_target,updated_by) VALUES (:id,:reported,:date,:target,:actor) ON DUPLICATE KEY UPDATE reported_balance=:reported,balance_date=:date,replenish_target=:target,updated_by=:actor,updated_at=NOW(3)', { id: account.id, reported, date: balanceDate, target, actor: actor.id }, tx);
-    await D.audit(actor, 'account.monitor', 'account', account.id, { ...before, name: account.name }, { name: input.name || account.name, reportedBalance: reported, balanceDate, replenishTarget: target }, 'Monitoring snapshot and replenishment target only; no cash movement or journal', tx);
+    await D.run('INSERT INTO finance_account_monitoring(account_id,account_ending,reported_balance,balance_date,replenish_target,updated_by) VALUES (:id,:accountEnding,:reported,:date,:target,:actor) ON DUPLICATE KEY UPDATE account_ending=:accountEnding,reported_balance=:reported,balance_date=:date,replenish_target=:target,updated_by=:actor,updated_at=NOW(3)', { id: account.id, accountEnding, reported, date: balanceDate, target, actor: actor.id }, tx);
+    await D.audit(actor, 'account.monitor', 'account', account.id, { ...before, name: account.name }, { name: input.name || account.name, accountEnding, reportedBalance: reported, balanceDate, replenishTarget: target }, 'Monitoring snapshot and replenishment target only; no cash movement or journal', tx);
     return { id: account.id };
   });
 }
