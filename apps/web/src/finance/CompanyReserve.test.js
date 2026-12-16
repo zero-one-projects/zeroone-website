@@ -32,6 +32,24 @@ test('bank summary shows the reported savings, date and masked account ending al
  expect(row.getByText('As of 2026-11-03')).toBeInTheDocument();
  expect(row.getByText('₱100.00')).toBeInTheDocument();
 });
+test('designated balances appear as reserve in their own currency and retain the approved allocation amounts', () => {
+ const data = {
+  accounts: [], settings: {}, filters: { to: '2026-12-31' },
+  fundsByCurrency: { PHP: { reserve: '15.00' }, USD: { reserve: '3.00' } },
+  bankMonitoring: [
+   { currency: 'PHP', account: { name: 'Example PHP', reported_balance: '124.56', reported_as_reserve: 1, balance_date: '2026-12-16' }, history: [] },
+   { currency: 'USD', account: { name: 'Example USD', reported_balance: '25.00', reported_as_reserve: 1, balance_date: '2026-12-16' }, history: [] }
+  ]
+ };
+ render(<CompanyReserve data={data} openForm={jest.fn()} />);
+ const peso = within(screen.getByRole('region', { name: 'AUB Peso Account' }));
+ const dollar = within(screen.getByRole('region', { name: 'Dollar Savings Account' }));
+ expect(peso.getByText('Reported company reserve · as of 2026-12-16')).toBeInTheDocument();
+ expect(peso.getByText('₱124.56')).toBeInTheDocument();
+ expect(peso.getByText('₱15.00')).toBeInTheDocument();
+ expect(dollar.getByText('$25.00')).toBeInTheDocument();
+ expect(dollar.getByText('$3.00')).toBeInTheDocument();
+});
 test('missing routing opens a bank configuration form in the correct currency', () => {
  const openForm = jest.fn();
  render(<CompanyReserve data={{ accounts: [{ id: 'usd', name: 'Dollar', kind: 'bank', currency: 'USD' }, { id: 'php', name: 'Peso', kind: 'bank', currency: 'PHP' }], settings: {}, filters: {} }} openForm={openForm} />);

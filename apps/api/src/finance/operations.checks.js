@@ -13,10 +13,12 @@ module.exports=async({D,S,actors,api,today})=>{
  assert.equal((await api(paul,base+'/accounts',{...input,accountNumber:'789-0'})).status,400);
  const response=await api(paul,base+'/accounts',{...input,accountNumber});assert.equal(response.status,201,JSON.stringify(await response.clone().json()));const account=await response.json();
  assert.equal((await api(paul,base+'/accounts/'+account.id,{...input,accountEnding:'111-22-333789-0'},'PATCH')).status,400);
+ assert.equal((await api(paul,base+'/accounts/'+account.id,{...input,reportedAsReserve:true},'PATCH')).status,200);
  assert.equal((await api(paul,base+'/accounts/'+account.id,input,'PATCH')).status,200);
  let accounts=(await(await api(khalid,base+'/accounts')).json()).accounts;
  const saved=accounts.find(r=>r.id===account.id);assert.equal(saved.current_balance,'62801.18');assert.equal(saved.expected_balance,'85320.30');assert.equal(saved.ledger_balance,'0.00');
  assert.equal(saved.account_ending,'789-0');
+ assert.equal(Boolean(saved.reported_as_reserve),true);
  assert.equal((await D.one('SELECT account_number FROM finance_account_monitoring WHERE account_id=:id',{id:account.id})).account_number,accountNumber);
  assert(!JSON.stringify(saved).includes(accountNumber));
  assert.equal((await D.one('SELECT COUNT(*) n FROM finance_movements')).n,before.n);
@@ -56,6 +58,7 @@ module.exports=async({D,S,actors,api,today})=>{
  const calculated = (await O.accounts(alriza, {recordedOnly:true})).find(a=>a.id===account.id);
  assert.equal(calculated.current_balance,'700.00');
  assert.equal(calculated.reported_balance,'62801.18');
+ assert.equal(Boolean(calculated.reported_as_reserve),true);
  assert.equal(calculated.balance_source,'transactions');
  assert.equal(calculated.expected_balance,'23219.12');
  assert.equal((await require('./workflow').data(alriza)).accounts.find(a=>a.id===account.id).current_balance,'700.00');

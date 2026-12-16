@@ -8,13 +8,16 @@ async function people(tx) { return D.rows('SELECT u.id,u.name FROM users u JOIN 
 async function accounts(actor, { recordedOnly = false } = {}) {
   access(actor);
   const reserved = await require('./historical-reconciliation').reservations();
-  const accounts = await D.rows(`SELECT a.id,a.name,a.kind,a.currency,a.is_active,COALESCE((SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0) ledger_balance,x.account_ending,x.reported_balance,x.balance_date,COALESCE(x.replenish_target,0) replenish_target,CASE WHEN x.reported_balance IS NULL THEN COALESCE((SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0) ELSE x.reported_balance END current_balance,COALESCE(x.reported_balance,(SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0)+COALESCE(x.replenish_target,0) expected_balance,GREATEST(COALESCE(x.updated_at,a.created_at),COALESCE((SELECT MAX(m.created_at) FROM finance_movements m WHERE m.account_id=a.id),a.created_at)) updated_at FROM finance_accounts a LEFT JOIN finance_account_monitoring x ON x.account_id=a.id WHERE a.is_active=1 ORDER BY a.name`);
+  const accounts = await D.rows(`SELECT a.id,a.name,a.kind,a.currency,a.is_active,COALESCE((SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0) ledger_balance,x.account_ending,x.reported_balance,COALESCE(x.reported_as_reserve,0) reported_as_reserve,x.balance_date,COALESCE(x.replenish_target,0) replenish_target,CASE WHEN x.reported_balance IS NULL THEN COALESCE((SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0) ELSE x.reported_balance END current_balance,COALESCE(x.reported_balance,(SELECT SUM(amount) FROM finance_movements m WHERE m.account_id=a.id),0)+COALESCE(x.replenish_target,0) expected_balance,GREATEST(COALESCE(x.updated_at,a.created_at),COALESCE((SELECT MAX(m.created_at) FROM finance_movements m WHERE m.account_id=a.id),a.created_at)) updated_at FROM finance_accounts a LEFT JOIN finance_account_monitoring x ON x.account_id=a.id WHERE a.is_active=1 ORDER BY a.name`);
   return accounts.map(account => { const amount = reserved.get(`${account.id}:${account.currency}`) || 0; const current = recordedOnly ? account.ledger_balance : account.current_balance; return { ...account, current_balance: current, expected_balance: D.money(Math.round(Number(current) * 100) + D.cents(account.replenish_target)), balance_source: recordedOnly || account.reported_balance == null ? 'transactions' : 'reported', reserved_balance: D.money(amount), available_balance: D.money(Math.round(Number(current) * 100) - amount), balance_verified: account.reported_balance !== null }; });
 }
 async function saveAccount(actor, input, accountId) {
   access(actor, true);
   const accountNumber = D.text(input.accountNumber ?? '', 'account number', 64, !accountId);
   const digits = accountNumber.replace(/\D/g, '');
+  if (input.reportedAsReserve !== undefined && typeof input.reportedAsReserve !== 'boolean') {
+    D.fail('Choose whether the reported balance is company reserve.');
+  }
   if (accountNumber && (digits.length < 5 || !/^\d+(?:[ -]\d+)*$/.test(accountNumber))) {
     D.fail('Enter the full account number using digits, spaces or hyphens.');
   }
@@ -30,7 +33,7 @@ async function saveAccount(actor, input, accountId) {
     if (!account) D.fail('Account not found.', 404);
     if (accountNumber && account.kind !== 'bank') D.fail('Account numbers apply to bank accounts.');
     if (input.name) { const name=D.text(input.name,'account name',120);await D.run('UPDATE finance_accounts SET name=:name WHERE id=:id',{id:account.id,name},tx); }
-    const before = await D.one('SELECT account_ending,reported_balance,balance_date,replenish_target,updated_by,updated_at,account_number IS NOT NULL has_account_number FROM finance_account_monitoring WHERE account_id=:id', { id: account.id }, tx);
+    const before = await D.one('SELECT account_ending,reported_balance,reported_as_reserve,balance_date,replenish_target,updated_by,updated_at,account_number IS NOT NULL has_account_number FROM finance_account_monitoring WHERE account_id=:id', { id: account.id }, tx);
     const suppliedEnding = String(input.accountEnding ?? '').trim();
     if (suppliedEnding && !/^(?:[0-9]{4}|[0-9]{3}-[0-9])$/.test(suppliedEnding)) {
       D.fail('Enter only the last four digits of the account number, with an optional hyphen before the final digit.');
@@ -40,8 +43,10 @@ async function saveAccount(actor, input, accountId) {
     else if (!before?.has_account_number && input.accountEnding !== undefined) accountEnding = suppliedEnding || null;
     const reported = input.reportedBalance === '' || input.reportedBalance == null ? null : D.money(D.cents(input.reportedBalance));
     const balanceDate = reported === null ? null : actualDate(input.balanceDate);
+    const reportedAsReserve = account.kind === 'bank' && reported !== null &&
+      (input.reportedAsReserve ?? Boolean(before?.reported_as_reserve));
     const target = D.money(D.cents(input.replenishTarget));
-    await D.run('INSERT INTO finance_account_monitoring(account_id,account_ending,reported_balance,balance_date,replenish_target,updated_by) VALUES (:id,:accountEnding,:reported,:date,:target,:actor) ON DUPLICATE KEY UPDATE account_ending=:accountEnding,reported_balance=:reported,balance_date=:date,replenish_target=:target,updated_by=:actor,updated_at=NOW(3)', { id: account.id, accountEnding, reported, date: balanceDate, target, actor: actor.id }, tx);
+    await D.run('INSERT INTO finance_account_monitoring(account_id,account_ending,reported_balance,reported_as_reserve,balance_date,replenish_target,updated_by) VALUES (:id,:accountEnding,:reported,:reportedAsReserve,:date,:target,:actor) ON DUPLICATE KEY UPDATE account_ending=:accountEnding,reported_balance=:reported,reported_as_reserve=:reportedAsReserve,balance_date=:date,replenish_target=:target,updated_by=:actor,updated_at=NOW(3)', { id: account.id, accountEnding, reported, reportedAsReserve, date: balanceDate, target, actor: actor.id }, tx);
     if (accountNumber) {
       try {
         await D.sequelize.query('UPDATE finance_account_monitoring SET account_number=$accountNumber WHERE account_id=$id', {
@@ -51,7 +56,7 @@ async function saveAccount(actor, input, accountId) {
         D.fail('Unable to save the bank account number.', 500);
       }
     }
-    await D.audit(actor, 'account.monitor', 'account', account.id, { ...before, name: account.name }, { name: input.name || account.name, accountEnding, reportedBalance: reported, balanceDate, replenishTarget: target }, 'Monitoring snapshot and replenishment target only; no cash movement or journal', tx);
+    await D.audit(actor, 'account.monitor', 'account', account.id, { ...before, name: account.name }, { name: input.name || account.name, accountEnding, reportedBalance: reported, reportedAsReserve, balanceDate, replenishTarget: target }, 'Monitoring snapshot and replenishment target only; no cash movement or journal', tx);
     return { id: account.id };
   });
 }

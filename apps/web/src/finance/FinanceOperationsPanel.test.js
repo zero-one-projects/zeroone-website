@@ -31,10 +31,12 @@ test('operational savings edits submit only monitoring fields through the scoped
  expect(accountNumber).toHaveValue('');
  expect(accountNumber).not.toBeRequired();
  fireEvent.change(accountNumber,{target:{value:'000-11-123789-0'}});
+ fireEvent.click(screen.getByRole('checkbox',{name:'Treat reported balance as company reserve'}));
  fireEvent.change(screen.getByLabelText('Amount to replenish'),{target:{value:'100.00'}});
  fireEvent.submit(screen.getByRole('heading',{name:'Edit savings monitoring'}).closest('form'));
  await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/finance-operations/accounts/bank-test'),expect.objectContaining({method:'PATCH',body:expect.stringContaining('"replenishTarget":"100.00"')})));
  expect(fetch.mock.calls.some(([, request])=>request.method==='PATCH' && JSON.parse(request.body).accountNumber==='000-11-123789-0')).toBe(true);
+ expect(fetch.mock.calls.some(([, request])=>request.method==='PATCH' && JSON.parse(request.body).reportedAsReserve===true)).toBe(true);
  expect(fetch.mock.calls.some(([url])=>url.includes('/movements')||url.includes('/journals'))).toBe(false);
  expect(fetch.mock.calls.every(([url])=>url.includes('/finance-operations/accounts'))).toBe(true);
 });
