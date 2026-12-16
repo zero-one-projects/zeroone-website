@@ -2,7 +2,7 @@ import { HistorySection, LocalActivity } from '../components/ActivityFeed';
 import { transactionEntry } from './historyEntries';
 import { money, field as F } from './WorkflowFields';
 import { solutionTypes } from './bankAccounts';
-import { Table } from './Forms';
+import { Table, today } from './Forms';
 const labels = { PHP: 'AUB Peso Account', USD: 'Dollar Savings Account' };
 export default function CompanyReserve({ data, openForm, saveHistoryNote }) {
  const banks = Object.keys(labels).map(currency => ({
@@ -11,6 +11,20 @@ export default function CompanyReserve({ data, openForm, saveHistoryNote }) {
  }));
  function configure(currency) {
   openForm(`Configure ${labels[currency]}`, `/bank-destinations/${currency}`, [F('accountId', 'Corporate bank account', 'select', { options: data.accounts.filter(a => a.kind === 'bank' && a.currency === currency && a.is_active !== false && a.is_active !== 0).map(a => ({ value: a.id, label: a.name })) })], { accountId: data.bankDestinations?.find(b => b.currency === currency)?.account_id || '' }, 'PATCH');
+ }
+ function editMonitoring(account) {
+  openForm(`Edit savings monitoring · ${account.name}`, `/savings-accounts/${account.id}`, [
+   F('reportedBalance', 'Current bank balance (optional)', 'number', { required: false }),
+   F('balanceDate', 'Bank balance as of', 'date', { when: values => values.reportedBalance !== '' }),
+   F('reportedAsReserve', 'Treat reported balance as company reserve', 'checkbox', { when: values => values.reportedBalance !== '' }),
+   F('replenishTarget', 'Amount to replenish', 'number'),
+   F('accountNumber', 'Account number (leave blank to keep current)', 'text', { required: false })
+  ], {
+   reportedBalance: account.reported_balance ?? '',
+   balanceDate: account.balance_date?.slice(0, 10) || today(),
+   reportedAsReserve: Boolean(account.reported_as_reserve),
+   replenishTarget: account.replenish_target ?? '0.00'
+  }, 'PATCH');
  }
  return <section className="grid gap-6" aria-label="Corporate bank monitoring">
   <Table title="Bank balance summary"
@@ -38,7 +52,7 @@ export default function CompanyReserve({ data, openForm, saveHistoryNote }) {
      </> }
    ]}
   />
-  <div className="finance-actions"><button type="button" className="finance-secondary" onClick={() => openForm('Add savings account', '/api/admin/finance-operations/accounts', [F('name', 'Account name'), F('accountNumber', 'Account number'), F('currency', 'Account currency', 'select', { options: [{ value: 'PHP', label: 'PHP — Peso' }, { value: 'USD', label: 'USD — Dollar' }] })], { currency: 'PHP', reportedBalance: '', replenishTarget: '0.00' })}>Add Savings Account</button></div><p className="text-sm text-slate-600">Bank balances come from recorded receipts and actual payments. Confirmed project payments are routed to the configured bank for their currency. Internal reserve allocations do not add money to either bank.</p>{banks.map(({ currency, bank }) => {
+  <div className="finance-actions"><button type="button" className="finance-secondary" onClick={() => openForm('Add savings account', '/savings-accounts', [F('name', 'Account name'), F('accountNumber', 'Account number'), F('currency', 'Account currency', 'select', { options: [{ value: 'PHP', label: 'PHP — Peso' }, { value: 'USD', label: 'USD — Dollar' }] })], { currency: 'PHP', reportedBalance: '', replenishTarget: '0.00' })}>Add Savings Account</button></div><p className="text-sm text-slate-600">Bank balances come from recorded receipts and actual payments. Confirmed project payments are routed to the configured bank for their currency. Internal reserve allocations do not add money to either bank.</p>{banks.map(({ currency, bank }) => {
   const account = bank?.account;
   const bankNotes = data.historyNotes?.[`bank:${currency}:${account?.id}`] || [];
   const companyNotes = data.historyNotes?.[`company-expenses:${currency}`] || [];
@@ -52,7 +66,7 @@ export default function CompanyReserve({ data, openForm, saveHistoryNote }) {
     </>}
     <span>Allocated company reserve · through {data.filters.to}</span>
     {reportedReserve == null ? <strong>{money(funds?.reserve, currency)}</strong> : <small>{money(funds?.reserve, currency)}</small>}
-    {reportedReserve == null && account.reported_balance != null && <a href="/admin/finance/accounts">Designate the reported balance as reserve</a>}
+    <button type="button" className="finance-secondary justify-self-start" onClick={() => editMonitoring(account)}>Edit Monitoring</button>
    </article><article><span>Monthly operating funds · through {data.filters.to}</span><strong>{money(funds?.monthly, currency)}</strong><small>Confirmed subscriptions and maintenance less paid operating expenses</small></article></div>{bank.pendingPosting > 0 && <p className="finance-attention">{bank.pendingPosting} bank transaction(s) in this period await accounting classification or posting. Review <a href="/admin/finance/settings">Finance Settings</a> and <a href="/admin/finance/bookkeeping">Bookkeeping</a>.</p>}{bank.pendingPosting > 0 && Boolean(data.settings.reviewed) && <button type="button" className="finance-secondary" onClick={() => openForm('Synchronize pending accounting', '/synchronize-accounting', [])}>Synchronize accounting</button>}<HistorySection title={currency + ' bank transaction history'} defaultOpen>
    <LocalActivity activityLabel={currency + ' bank transactions'} visibilityText={visibilityText}
      saveNote={saveHistoryNote && (note => saveHistoryNote(currency, 'bank', {note, accountId: account.id}))}

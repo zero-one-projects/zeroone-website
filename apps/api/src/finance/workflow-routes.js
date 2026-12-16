@@ -2,6 +2,14 @@ const router = require('express').Router(), W = require('./workflow'), D = requi
 const wrap = fn => async (req, res, next) => { try { await fn(req, res); } catch (error) { if (error.name === 'SequelizeUniqueConstraintError' || error.original?.code === 'ER_DUP_ENTRY') return res.status(409).json({ message: 'This reference, payment, bill or request is already recorded. Open its existing record.' }); next(error); } };
 router.post('/synchronize-accounting', wrap(async (req, res) => { const result = await S.syncPendingAccounting(req.financeActor); res.json({ ...result, message: `${result.posted} accounting sources posted; ${result.pending.length} still require review.` }); }));
 router.patch('/bank-destinations/:currency', wrap(async (req, res) => res.json({ bank: await require('./corporate-banks').configure(req.financeActor, req.params.currency, req.body.accountId), message: 'Corporate receiving bank saved. Historical transactions are unchanged.' })));
+router.post('/savings-accounts', wrap(async (req, res) => {
+  const result = await require('./operations').saveAccount(req.financeActor, req.body);
+  res.set('Cache-Control', 'no-store').status(201).json({ ...result, message: 'Savings account added.' });
+}));
+router.patch('/savings-accounts/:id', wrap(async (req, res) => {
+  const result = await require('./operations').saveAccount(req.financeActor, req.body, req.params.id);
+  res.set('Cache-Control', 'no-store').json({ ...result, message: 'Savings monitoring saved.' });
+}));
 router.post('/bank-collections/sync', wrap(async (req, res) => {
   await require('./workflow-payments').syncBankCollections(req.financeActor);
   res.sendStatus(204);

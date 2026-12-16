@@ -58,6 +58,16 @@ test('missing routing opens a bank configuration form in the correct currency', 
  expect(openForm.mock.calls[0][2][0].options).toEqual([{ value: 'usd', label: 'Dollar' }]);
 });
 
+test('existing savings can be designated as reserve from the restricted Finance view', () => {
+ const openForm = jest.fn();
+ const account = { id: 'peso', name: 'Example savings', reported_balance: '124.56', balance_date: '2026-12-16' };
+ render(<CompanyReserve data={{ accounts: [account], settings: {}, filters: {}, bankMonitoring: [{ currency: 'PHP', account, history: [] }] }} openForm={openForm} />);
+ fireEvent.click(screen.getByRole('button', { name: 'Edit Monitoring' }));
+ expect(openForm).toHaveBeenCalledWith('Edit savings monitoring · Example savings', '/savings-accounts/peso',
+  expect.arrayContaining([expect.objectContaining({ name: 'reportedAsReserve' })]),
+  expect.objectContaining({ reportedBalance: '124.56', balanceDate: '2026-12-16' }), 'PATCH');
+});
+
 test('company expense history displays only approved costs and keeps currencies separate', () => {
  const data = { accounts: [{ id: 'php', name: 'AUB Peso' }, { id: 'usd', name: 'Dollar Savings' }], settings: { reviewed: true }, filters: { to: '2026-11-30' }, bankMonitoring: ['PHP','USD'].map(currency => ({ currency, account: { name: currency + ' bank' }, history: [] })), generalCompanyExpenses: [
   ...['draft', 'submitted', 'under_review', 'rejected', 'cancelled'].map(status => ({

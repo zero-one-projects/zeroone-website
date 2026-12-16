@@ -2,6 +2,7 @@ const assert=require('node:assert/strict');
 module.exports=async({D,S,actors,api,today})=>{
  const {alriza,paul,khalid}=actors,O=require('./operations');
  const base='/api/admin/finance-operations';
+ const savings='/api/admin/finance/workspace/savings-accounts';
  const savedActive=(await D.one('SELECT is_active FROM users WHERE id=:id',{id:khalid.id})).is_active;
  await D.run('UPDATE users SET is_active=1 WHERE id=:id',{id:khalid.id});
  assert.equal((await api(paul,'/api/admin/finance')).status,403);
@@ -9,20 +10,24 @@ module.exports=async({D,S,actors,api,today})=>{
  const before=await D.one('SELECT COUNT(*) n FROM finance_movements');
  const input={name:'PHP savings monitoring fixture',currency:'PHP',reportedBalance:'62801.18',balanceDate:'2026-11-03',replenishTarget:'22519.12'};
  const accountNumber='000-11-123789-0';
- assert.equal((await api(paul,base+'/accounts',input)).status,400);
- assert.equal((await api(paul,base+'/accounts',{...input,accountNumber:'789-0'})).status,400);
- const response=await api(paul,base+'/accounts',{...input,accountNumber});assert.equal(response.status,201,JSON.stringify(await response.clone().json()));const account=await response.json();
- assert.equal((await api(paul,base+'/accounts/'+account.id,{...input,accountEnding:'111-22-333789-0'},'PATCH')).status,400);
- assert.equal((await api(paul,base+'/accounts/'+account.id,{...input,reportedAsReserve:true},'PATCH')).status,200);
- assert.equal((await api(paul,base+'/accounts/'+account.id,input,'PATCH')).status,200);
- let accounts=(await(await api(khalid,base+'/accounts')).json()).accounts;
+ assert.equal((await api(paul,savings,{...input,accountNumber})).status,403);
+ assert.equal((await api(alriza,savings,input)).status,400);
+ assert.equal((await api(alriza,savings,{...input,accountNumber:'789-0'})).status,400);
+ const response=await api(alriza,savings,{...input,accountNumber});assert.equal(response.status,201,JSON.stringify(await response.clone().json()));const account=await response.json();
+ assert.equal((await api(alriza,savings+'/'+account.id,{...input,accountEnding:'111-22-333789-0'},'PATCH')).status,400);
+ assert.equal((await api(alriza,savings+'/'+account.id,{...input,reportedAsReserve:true},'PATCH')).status,200);
+ assert.equal((await api(alriza,savings+'/'+account.id,input,'PATCH')).status,200);
+ for (const route of ['/accounts','/accounts/'+account.id+'/history','/export/accounts?format=xlsx']) {
+   assert.equal((await api(alriza,base+route)).status,404);
+ }
+ const accounts=await O.accounts(alriza);
  const saved=accounts.find(r=>r.id===account.id);assert.equal(saved.current_balance,'62801.18');assert.equal(saved.expected_balance,'85320.30');assert.equal(saved.ledger_balance,'0.00');
  assert.equal(saved.account_ending,'789-0');
  assert.equal(Boolean(saved.reported_as_reserve),true);
  assert.equal((await D.one('SELECT account_number FROM finance_account_monitoring WHERE account_id=:id',{id:account.id})).account_number,accountNumber);
  assert(!JSON.stringify(saved).includes(accountNumber));
  assert.equal((await D.one('SELECT COUNT(*) n FROM finance_movements')).n,before.n);
- assert.equal((await api(khalid,base+'/accounts/'+account.id,input,'PATCH')).status,403);
+ assert.equal((await api(khalid,savings+'/'+account.id,input,'PATCH')).status,403);
  const file={id:D.id(),owner_id:paul.id,name:'tracking-receipt.pdf',mime:'application/pdf',sha256:require('crypto').createHash('sha256').update('%PDF-test').digest('hex'),data:Buffer.from('%PDF-test')};await S.insert('finance_files',file);
  const body={description:'Historical company reimbursement fixture',amount:'1200.00',currency:'PHP',expenseDate:'2026-02-03',payerId:khalid.id,recipientId:paul.id,category:'Software',groupKind:'company',obligationKind:'reimbursement',reference:'TRACK-EXPENSE-2026',receiptId:file.id,status:'pending'};
  const created=await api(paul,base+'/reimbursements',body);assert.equal(created.status,201,JSON.stringify(await created.clone().json()));const tracking=await created.json();
@@ -30,7 +35,7 @@ module.exports=async({D,S,actors,api,today})=>{
  assert.equal((await api(paul,base+'/reimbursements',body)).status,409);
  assert.equal((await api(paul,base+'/reimbursements/'+tracking.id,{...body,version:1,status:'approved'},'PATCH')).status,200);
  assert.equal((await api(paul,base+'/reimbursements/'+tracking.id,{...body,version:1,status:'approved'},'PATCH')).status,409);
- let data=await(await api(khalid,base+'/reimbursements?from=2026-02-01&to=2026-02-28&group=company')).json();assert(data.records.some(r=>r.id===tracking.id));assert.equal(data.canEdit,false);
+ let data=await(await api(khalid,base+'/reimbursements?from=2026-02-01&to=2026-02-28&group=company')).json();assert(data.records.some(r=>r.id===tracking.id));assert.equal(data.canEdit,false);assert.deepEqual(data.accounts,[]);
  assert.equal((await api(khalid,base+'/receipts/'+file.id)).status,200);
  const pay={amount:'300.00',date:'2026-02-04',reference:'TRACK-PARTIAL-1',requestKey:D.id()};
  assert.equal((await api(paul,base+`/reimbursements/${tracking.id}/payments`,pay)).status,201);

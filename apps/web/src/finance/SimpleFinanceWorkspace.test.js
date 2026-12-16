@@ -665,7 +665,7 @@ test('Money Flow requires a full account number when adding a savings account', 
  expect(accountNumber.checkValidity()).toBe(false);
  fireEvent.change(accountNumber, { target: { value: '000-11-123789-0' } });
  fireEvent.click(form.getByRole('button', { name: 'Save record' }));
- await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/finance-operations/accounts'), expect.objectContaining({
+ await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/finance/workspace/savings-accounts'), expect.objectContaining({
   method: 'POST', body: expect.stringContaining('"accountNumber":"000-11-123789-0"')
  })));
 });

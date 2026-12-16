@@ -16,7 +16,7 @@ Open Finance at http://localhost:3000/admin/finance/dashboard. Sign in with Alri
 | Reimbursements | Track money owed to someone who paid a company expense, including partial repayments. |
 | Owner Earnings & Payouts | Review calculated/approved shares and record actual owner payments. |
 | Company Reserve | Review company allocations and earmark or release amounts for a project. |
-| Cash & Bank Accounts | Monitor bank and cash balances, report savings balances and review account history. |
+| Money Flow & Reports | Monitor corporate bank balances, report savings balances and review bank transaction history. |
 | Bookkeeping | Review pending accounting sources, post entries, inspect journals, reverse errors and manage periods. |
 | Financial Reports | Open reports and export PDF or Excel using the selected filters. |
 | Finance Settings | Configure recognition policy, owner/reserve treatment and account mappings used for posting. |
@@ -34,7 +34,7 @@ For example, approving a reimbursement does not repay the owner. Recording its t
 
 ## 3. Set up accounts and Finance Settings first
 
-1. Open **Cash & Bank Accounts** and use **Add Savings Account** to set up a bank account for monitoring. Enter its name, currency and account number.
+1. Open **Money Flow & Reports** and use **Add Savings Account** to set up a bank account for monitoring. Enter its name, currency and account number.
 2. Use **Edit Monitoring** to save a dated balance snapshot. The recorded transaction balance comes from account activity.
 3. Open **Finance Settings**. Review the recognition/earnings policy, owner compensation treatment, company reserve treatment and account mappings. Save the settings with a supporting reason. Posting requires reviewed classifications.
 4. In practice, use clearly identified sample assumptions. Returning to the real workspace does not copy those settings or sample entries into your real books.
@@ -126,7 +126,7 @@ The screens distinguish projected earnings, approved allocations, already paid a
 
 ## 9. Review bank and cash balances
 
-Use **Cash & Bank Accounts → Transaction & Change History** to review recorded transactions alongside changes to bank balance snapshots. Use **Edit Monitoring** to update a snapshot as of the statement date.
+In **Money Flow & Reports**, expand the bank transaction history for the relevant currency. Use **Edit Monitoring** on the bank card to update a snapshot as of the statement date.
 
 | Balance term | Meaning |
 |---|---|

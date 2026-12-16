@@ -37,6 +37,10 @@ function getRouteFromLocation() {
   if (workspaceRoute) {
     if (!hasAdminToken) { window.history.replaceState({}, '', '/admin/login'); return { page:'admin-login',anchor:'' }; }
     const finance = workspaceRoute[1] === 'finance';
+    if (finance && workspaceRoute[2] === 'accounts') {
+      window.history.replaceState({}, '', '/admin/finance/flow');
+      return { page: 'admin-finance', section: 'flow', anchor: '' };
+    }
     return { page: finance ? 'admin-finance' : 'admin-owner', section: workspaceRoute[2] || (finance ? 'flow' : 'dashboard'), anchor: '' };
   }
 

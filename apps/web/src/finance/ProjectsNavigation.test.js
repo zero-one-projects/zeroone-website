@@ -42,3 +42,12 @@ test('the Finance URL opens Money Flow & Reports by default', () => {
  render(<App />);
  expect(screen.getByTestId('admin-route')).toHaveTextContent('finance:flow');
 });
+
+test('the retired accounts URL redirects to the full Finance workspace', () => {
+ localStorage.setItem('zerooneAdminToken', 'fixture');
+ window.history.replaceState({}, '', '/admin/finance/accounts?advanced=1');
+ render(<App />);
+ expect(window.location.pathname).toBe('/admin/finance/flow');
+ expect(window.location.search).toBe('');
+ expect(screen.getByTestId('admin-route')).toHaveTextContent('finance:flow');
+});
