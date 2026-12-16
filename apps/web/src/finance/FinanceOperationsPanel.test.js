@@ -24,8 +24,9 @@ test('read-only savings monitoring displays current, target and expected balance
 });
 test('operational savings edits submit only monitoring fields through the scoped endpoint',async()=>{
  global.fetch=jest.fn(async(url,options={})=>options.method==='PATCH'?ok({message:'Saved'}):ok({accounts:[bank],canEdit:true,canPost:false}));
- render(<FinanceOperationsPanel token="ceo" section="accounts"/>);
+ render(<FinanceOperationsPanel token="ceo" section="accounts" officialAccess/>);
  fireEvent.click(await screen.findByRole('button',{name:'Edit Monitoring'}));
+ expect(screen.queryByText('Official accounting workflows')).not.toBeInTheDocument();
  const accountNumber=screen.getByLabelText('Account number (leave blank to keep current)');
  expect(accountNumber).toHaveValue('');
  expect(accountNumber).not.toBeRequired();
@@ -35,6 +36,7 @@ test('operational savings edits submit only monitoring fields through the scoped
  await waitFor(()=>expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/finance-operations/accounts/bank-test'),expect.objectContaining({method:'PATCH',body:expect.stringContaining('"replenishTarget":"100.00"')})));
  expect(fetch.mock.calls.some(([, request])=>request.method==='PATCH' && JSON.parse(request.body).accountNumber==='000-11-123789-0')).toBe(true);
  expect(fetch.mock.calls.some(([url])=>url.includes('/movements')||url.includes('/journals'))).toBe(false);
+ expect(fetch.mock.calls.every(([url])=>url.includes('/finance-operations/accounts'))).toBe(true);
 });
 test('reimbursement tracking shows distinct payer, recipient, partial payments, filters and group summaries',async()=>{
  const record={id:'tracking-test',description:'Historical software expense',amount:'1200.00',paid:'300.00',remaining:'900.00',currency:'PHP',expense_date:'2026-02-03',payer_name:'Khalid',recipient_name:'Paul',payer_id:3,recipient_id:2,category:'Software',group_kind:'company',obligation_kind:'reimbursement',payment_status:'partially_paid',status:'approved',payments:[{id:'payment-test',payment_date:'2026-02-04'}]};

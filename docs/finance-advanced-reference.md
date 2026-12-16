@@ -16,7 +16,7 @@ Open Finance at http://localhost:3000/admin/finance/dashboard. Sign in with Alri
 | Reimbursements | Track money owed to someone who paid a company expense, including partial repayments. |
 | Owner Earnings & Payouts | Review calculated/approved shares and record actual owner payments. |
 | Company Reserve | Review company allocations and earmark or release amounts for a project. |
-| Cash & Bank Accounts | Monitor bank/cash balances, record official account movements and reconcile statements. |
+| Cash & Bank Accounts | Monitor bank and cash balances, report savings balances and review account history. |
 | Bookkeeping | Review pending accounting sources, post entries, inspect journals, reverse errors and manage periods. |
 | Financial Reports | Open reports and export PDF or Excel using the selected filters. |
 | Finance Settings | Configure recognition policy, owner/reserve treatment and account mappings used for posting. |
@@ -34,13 +34,10 @@ For example, approving a reimbursement does not repay the owner. Recording its t
 
 ## 3. Set up accounts and Finance Settings first
 
-1. Open **Cash & Bank Accounts**. For actual bookkeeping, expand **Official accounting workflows**.
-2. Use **Add Account** to create the accounts needed for your samples, such as “Practice AUB” and “Practice Company Cash.” Select bank or cash, currency and the asset ledger account.
-3. Start at zero if you are testing a new transaction flow. If you enter an opening balance, use **Receipt / Disbursement / Transfer → opening**, with its date, reference, evidence and reviewed counter-account. Do not also enter the same opening funds as income.
-4. Open **Finance Settings**. Review the recognition/earnings policy, owner compensation treatment, company reserve treatment and account mappings. Save the settings with a supporting reason. Posting requires reviewed classifications.
-5. In practice, use clearly identified sample assumptions. Returning to the real workspace does not copy those settings or sample entries into your real books.
-
-**Add Savings Account** and **Edit Monitoring** belong to the monitoring screen. A reported balance is a dated snapshot; it is not a deposit or opening journal. Use the official workflow for money movements.
+1. Open **Cash & Bank Accounts** and use **Add Savings Account** to set up a bank account for monitoring. Enter its name, currency and account number.
+2. Use **Edit Monitoring** to save a dated balance snapshot. The recorded transaction balance comes from account activity.
+3. Open **Finance Settings**. Review the recognition/earnings policy, owner compensation treatment, company reserve treatment and account mappings. Save the settings with a supporting reason. Posting requires reviewed classifications.
+4. In practice, use clearly identified sample assumptions. Returning to the real workspace does not copy those settings or sample entries into your real books.
 
 ## 4. Connect the client and project
 
@@ -127,18 +124,9 @@ The original purchase, personal card payments and company reimbursements must no
 
 The screens distinguish projected earnings, approved allocations, already paid and remaining payable. A client payment does not automatically mean the owners have received their shares. Calculating or approving a company share does not deposit it into a bank.
 
-## 9. Transfer and reconcile money
+## 9. Review bank and cash balances
 
-For company cash deposited into AUB:
-
-1. Open **Cash & Bank Accounts → Official accounting workflows**.
-2. Choose **Receipt / Disbursement / Transfer → transfer**.
-3. Select company cash as the source and AUB as the destination. Enter the actual amount, date, reference and supporting description/evidence.
-4. Verify both account histories. The source decreases and the destination increases by the same amount.
-
-This moves existing money; it creates no new income or owner payout.
-
-Use **Bank Reconciliation** to compare recorded transactions with a dated bank statement. **Edit Monitoring** updates a snapshot, not the underlying transactions.
+Use **Cash & Bank Accounts → Transaction & Change History** to review recorded transactions alongside changes to bank balance snapshots. Use **Edit Monitoring** to update a snapshot as of the statement date.
 
 | Balance term | Meaning |
 |---|---|

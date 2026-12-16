@@ -13,7 +13,7 @@ const date=value=>value?String(value).slice(0,10):'';
 const options=rows=>rows.map(r=>({value:r.id,label:r.name}));
 const statuses=['pending','approved','partially_paid','paid','rejected'];
 const label=value=>String(value||'').replaceAll('_',' ');
-function TrackingOperationsPanel({token,section,officialAccess=false}) {
+function TrackingOperationsPanel({token,section}) {
  const accountsPage=section==='accounts';
  const [data,setData]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[revision,setRevision]=useState(0),[form,setForm]=useState(null),[history,setHistory]=useState(null),[historyTarget,setHistoryTarget]=useState(null),[groupBy,setGroupBy]=useState('month');
  const [filters,setFilters]=useState({from:'',to:'',person:'',group:'',obligation:'',status:'',search:''});
@@ -58,13 +58,11 @@ function TrackingOperationsPanel({token,section,officialAccess=false}) {
      ...(history.changes || []).map(auditEntry)
    ]} renderContent={entry => entry.reason && <p className="mt-3 text-sm text-slate-600">{entry.reason}</p>} />
  </HistorySection>}
- {officialAccess&&<details className="finance-card"><summary>Official accounting workflows</summary><FinanceWorkspace token={token} section={section}/></details>}
  </section></FinanceTableFilters.Provider>;
 }
 
 
 export default function FinanceOperationsPanel({ token, section, officialAccess = false }) {
- if (section === 'accounts') return <TrackingOperationsPanel token={token} section={section} officialAccess={officialAccess} />;
  if (section === 'expenses') return officialAccess ? <FinanceWorkspace token={token} section="expenses" /> : <OwnerPurchases token={token} />;
- return <TrackingOperationsPanel token={token} section={section} officialAccess={officialAccess} />;
+ return <TrackingOperationsPanel token={token} section={section} />;
 }
