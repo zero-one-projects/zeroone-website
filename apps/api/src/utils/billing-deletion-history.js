@@ -10,6 +10,32 @@ function formatRemark(row) {
   return { id: row.id, changedAt: row.changedAt, changedBy: row.changedBy, text: D.json(row.data).remark };
 }
 
+async function deletionEntries(rows, transaction) {
+  const notes = rows.length ? await D.rows(`
+    SELECT ${rowData}, a.entity_id AS deletionId FROM finance_audits a LEFT JOIN users u ON u.id=a.actor_id
+    WHERE ${remark} AND a.entity_id IN (:ids) ORDER BY a.id
+  `, { action: remarksAction, ids: rows.map(row => String(row.id)) }, transaction) : [];
+  const notesByEntry = new Map();
+  for (const note of notes) {
+    if (!notesByEntry.has(note.deletionId)) notesByEntry.set(note.deletionId, []);
+    notesByEntry.get(note.deletionId).push(formatRemark(note));
+  }
+  return rows.map(({ id, changedAt, changedBy, data }) => {
+    const snapshot = D.json(data);
+    const bill = require('./record-activity').entry({
+      id, changedAt, changedBy, action: deletionAction, before: {}, after: snapshot
+    });
+    return {
+      ...bill,
+      details: [...bill.details, ...(snapshot.clientName ? [{ label: 'Client', value: snapshot.clientName }] : [])],
+      remarks: [
+        ...(snapshot.remarks ? [{ id, changedAt, changedBy, text: snapshot.remarks }] : []),
+        ...(notesByEntry.get(String(id)) || [])
+      ]
+    };
+  });
+}
+
 async function list(requestedPage) {
   return D.sequelize.transaction({ readOnly: true, logging: false }, async transaction => {
     const pageSize = 10;
@@ -20,29 +46,7 @@ async function list(requestedPage) {
       SELECT ${rowData} FROM finance_audits a LEFT JOIN users u ON u.id=a.actor_id
       WHERE ${deletion} ORDER BY a.created_at DESC, a.id DESC LIMIT :pageSize OFFSET :offset
     `, { action: deletionAction, pageSize, offset: (page - 1) * pageSize }, transaction);
-    const notes = rows.length ? await D.rows(`
-      SELECT ${rowData}, a.entity_id AS deletionId FROM finance_audits a LEFT JOIN users u ON u.id=a.actor_id
-      WHERE ${remark} AND a.entity_id IN (:ids) ORDER BY a.id
-    `, { action: remarksAction, ids: rows.map(row => row.id) }, transaction) : [];
-    const notesByEntry = new Map();
-    for (const note of notes) {
-      if (!notesByEntry.has(note.deletionId)) notesByEntry.set(note.deletionId, []);
-      notesByEntry.get(note.deletionId).push(formatRemark(note));
-    }
-    const entries = rows.map(({ id, changedAt, changedBy, data }) => {
-      const snapshot = D.json(data);
-      const bill = require('./record-activity').entry({
-        id, changedAt, changedBy, action: deletionAction, before: {}, after: snapshot
-      });
-      return {
-        ...bill,
-        details: [...bill.details, ...(snapshot.clientName ? [{ label: 'Client', value: snapshot.clientName }] : [])],
-        remarks: [
-          ...(snapshot.remarks ? [{ id, changedAt, changedBy, text: snapshot.remarks }] : []),
-          ...(notesByEntry.get(id) || [])
-        ]
-      };
-    });
+    const entries = await deletionEntries(rows, transaction);
     return { entries, page, pageSize, total };
   });
 }
@@ -61,4 +65,4 @@ async function addRemark(id, adminId, value) {
   });
 }
 
-module.exports = { list, addRemark };
+module.exports = { list, addRemark, deletionEntries };

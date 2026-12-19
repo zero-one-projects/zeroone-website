@@ -5,15 +5,20 @@ const { blockedBillingDeletionIds } = require('./billing-deletion');
 const { documentHash } = require('./quotation-response');
 const { recordBilling } = require('./record-activity');
 
+function editVersion(row) {
+  // A form opened before delivery must be reviewed again after the email goes out.
+  return documentHash([row.document, row.emailSentAt ? new Date(row.emailSentAt).toISOString() : null, row.emailSentTo || null]);
+}
+
 function editOptions(row, blocked) {
-  const canEdit = !blocked && !row.emailSentAt && !row.emailSentTo;
+  const canEdit = !blocked;
   const { kind, billingKind, financeProjectId, financeStageKey, items } = row.document;
   const standalone = !row.quotationId && !row.billingKey && !financeProjectId && !financeStageKey &&
     (!billingKind || billingKind === 'manual');
   const upgrade = billingKind === 'manual_project' && financeStageKey?.startsWith('upgrade:');
   return {
     canEdit,
-    editVersion: documentHash(row.document),
+    editVersion: editVersion(row),
     canEditAmount: Boolean(canEdit && kind === 'manual' && items?.length === 1 && Number(items[0].quantity) === 1 && (standalone || upgrade))
   };
 }
@@ -27,7 +32,6 @@ async function edit(id, input, actorId) {
   return D.sequelize.transaction({ logging: false }, async transaction => {
     const row = await BillingStatement.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE, logging: false });
     if (!row) D.fail('Billing statement not found.', 404);
-    if (row.emailSentAt || row.emailSentTo) D.fail('This bill was already sent to the client and cannot be edited.', 409);
     const blocked = await blockedBillingDeletionIds([row], transaction);
     const options = editOptions(row, blocked.has(row.id));
     if (!options.canEdit) D.fail('This bill has recorded payments or accounting history and cannot be edited.', 409);
@@ -50,14 +54,20 @@ async function edit(id, input, actorId) {
       });
       Object.assign(document, { items: [{ ...item, ...items[0] }], subtotal, tax, total, amountDue });
     }
-    if (JSON.stringify(document) !== JSON.stringify(previous)) {
+    const value = (doc, field) => field === 'amount'
+      ? Number(doc.items[0].amount ?? doc.items[0].unitPrice) : doc[field] ?? '';
+    const changes = fields.filter(field => Object.hasOwn(input, field))
+      .map(field => ({ field, before: value(previous, field), after: value(document, field) }))
+      .filter(change => change.before !== change.after);
+    if (changes.length) {
       await row.update({ document }, { transaction, logging: false });
       await recordBilling(row, actorId, 'billing.updated', transaction, {
-        title: document.title, amount: document.amountDue ?? document.total
+        title: document.title, amount: document.amountDue ?? document.total, changes,
+        afterSending: Boolean(row.emailSentAt || row.emailSentTo)
       });
     }
     return { statement: { ...serializeBill(row), ...editOptions(row, false) }, message: 'Billing statement updated.' };
   });
 }
 
-module.exports = { editOptions, edit };
+module.exports = { editOptions, editVersion, edit };

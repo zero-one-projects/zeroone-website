@@ -389,3 +389,30 @@ test('client deletion requires confirmation and refreshes the client directory',
     method: 'DELETE', body: JSON.stringify({ confirmed: true })
   }));
 });
+
+test('client history shows deleted statements with the deletion reason and follow-up remarks', async () => {
+ const record = { ...client, quotations: [] };
+ const actor = { changedBy: 'Billing Admin', changedAt: '2026-11-22T00:00:00.000Z' };
+ const entries = [{ id: '7', ...actor, type: 'record_action', label: 'Billing statement deleted',
+  details: [{ label: 'Statement', value: 'BILL-TEST-7' }],
+  remarks: [{ id: '7', ...actor, text: 'Duplicate charge' }, { id: '8', ...actor, text: 'Confirmed by accounting' }] }];
+ global.fetch = jest.fn(async url => ({ ok: true, json: async () => url.endsWith('/billing/deletion-history/7/remarks')
+  ? { remark: { id: '9', ...actor, text: 'Replacement sent' } }
+  : url.includes('/details/history?')
+  ? { entries, page: 1, pageSize: 5, total: 1 }
+  : url.includes('/record-id?') ? { client: record } : { clients: [record], total: 1 } }));
+ render(<ClientRecordsPanel token="test-admin" />);
+ fireEvent.click(await screen.findByRole('button', { name: 'View record for Example Client' }));
+ fireEvent.click(await screen.findByRole('button', { name: 'Client details history' }));
+ const activity = within(screen.getByRole('region', { name: 'Client activity' }));
+ expect(await activity.findByText('Billing statement deleted')).toBeVisible();
+ expect(activity.getByText('BILL-TEST-7')).toBeVisible();
+ expect(activity.getByText('Duplicate charge')).toBeVisible();
+ expect(activity.getByText('Confirmed by accounting')).toBeVisible();
+ fireEvent.click(activity.getByRole('button', { name: 'Add Remark' }));
+ fireEvent.change(activity.getByLabelText('Remark'), { target: { value: 'Replacement sent' } });
+ fireEvent.click(activity.getByRole('button', { name: 'Save Remark' }));
+ expect(await activity.findByText('Replacement sent')).toBeVisible();
+ expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/admin/billing/deletion-history/7/remarks'),
+  expect.objectContaining({ method: 'POST', body: JSON.stringify({ remark: 'Replacement sent' }) }));
+});

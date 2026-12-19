@@ -126,7 +126,12 @@ router.get('/:id/details/history', async (req, res, next) => {
     const activity = require('../utils/record-activity');
     const projects = (await require('../finance/workflow-projects').projects()).filter(project => project.client_id === id);
     const result = await activity.list('client', id, req.query.page, projects);
-    const entries = result.entries.map(row => activity.entry(row, (action, before, after) => {
+    const deleted = result.entries.filter(row => row.action === 'billing.deleted');
+    const bills = await require('../utils/billing-deletion-history').deletionEntries(
+      deleted.map(row => ({ ...row, data: row.after }))
+    );
+    const byId = new Map(bills.map(bill => [bill.id, bill]));
+    const entries = result.entries.map(row => row.action === 'billing.deleted' ? byId.get(row.id) : activity.entry(row, (action, before, after) => {
       if (action === 'client.details_updated') return contactFields.filter(([key]) => (before[key] ?? '') !== (after[key] ?? ''))
         .map(([field]) => ({ field, before: before[field] ?? '', after: after[field] ?? '' }));
       if (action === 'client.status_changed') return [{ field: 'isActive', label: 'Status',

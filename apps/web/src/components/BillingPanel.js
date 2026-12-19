@@ -8,7 +8,6 @@ import Toast from './Toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import BillingDeleteDialog from './BillingDeleteDialog';
 import BillingEditDialog from './BillingEditDialog';
-import BillingDeletionHistory from './BillingDeletionHistory';
 import ClientBillGenerator from './ClientBillGenerator';
 import ClientBillingSetup from './ClientBillingSetup';
 import BillingPaymentDetailsButton from './BillingPaymentDetailsButton';
@@ -262,10 +261,9 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
           href={`/admin/clients?type=${bill.clientType || billingClients.find(record => record.id === bill.clientId)?.type || bill.document.businessModel || 'subscription'}&client=${bill.clientId}`} />}
         {canViewProjects && bill.document.billingType && bill.document.financeProjectId &&
           <BillingAction icon="project" label="View Project" href={`/admin/projects?project=${bill.document.financeProjectId}`} />}
-        {!reviewStatement && (bill.canEdit || bill.emailSentAt || bill.emailSentTo) &&
+        {!reviewStatement && bill.canEdit &&
           <BillingAction icon="edit" label={`Edit ${bill.reference}`}
-            title={bill.emailSentAt || bill.emailSentTo ? 'Editing locked after sending' : 'Edit bill'}
-            disabled={busy || !bill.canEdit || Boolean(bill.emailSentAt || bill.emailSentTo)} onClick={() => setEditingBill(bill)} />}
+            title="Edit bill" disabled={busy} onClick={() => setEditingBill(bill)} />}
         <BillingAction icon="view" label="Preview" disabled={busy} onClick={() => pdf(bill, true)} />
         <BillingAction icon="download" label="Download PDF" disabled={busy} onClick={() => pdf(bill)} />
         {!reviewStatement && canDeliver(bill) && <>
@@ -290,7 +288,6 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
       </div>}
       {!reviewStatement && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-500"><span>{total} billing statements · Page {page}</span><div className="flex gap-2"><button className={secondary} type="button" disabled={loading || page === 1} onClick={() => setPage(value => value - 1)}>Previous</button><button className={secondary} type="button" disabled={loading || page * 20 >= total} onClick={() => setPage(value => value + 1)}>Next</button></div></div>}
     </section>
-    {!client && !reviewStatement && <BillingDeletionHistory request={request} revision={revision} />}
     {editingBill && <BillingEditDialog bill={editingBill} request={request}
       onClose={() => setEditingBill(null)} onSaved={onBillingEdited} />}
     {deleteSelection && <BillingDeleteDialog request={request} statements={deleteSelection} onClose={() => setDeleteSelection(null)} onDeleted={onBillingDeleted} />}

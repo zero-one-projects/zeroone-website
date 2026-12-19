@@ -110,6 +110,16 @@ function entry({ id, changedAt, changedBy, action, before, after }, changes, { a
     ] };
   }
   if (action.endsWith('.work_note')) return { ...record, type: 'work_note', note: after.note };
+  if (action === 'billing.updated' && after.changes?.length) {
+    const labels = { title: 'Billing title', issuedOn: 'Issue date', dueOn: 'Due date', notes: 'Notes', amount: 'Charge amount' };
+    return { ...record, type: 'field_changes',
+      label: `${after.billingReference} edited${after.afterSending ? ' after sending' : ''}`,
+      changes: after.changes.map(({ field, before, after: next }) => {
+        const display = value => field === 'amount' ? formatAmount(value, after.currency) : value;
+        return { field, label: labels[field], before: display(before), after: display(next) };
+      })
+    };
+  }
   const diff = changes?.(action, before, after);
   if (diff) return { ...record, type: 'field_changes', label: actionLabels[action], changes: diff };
   const label = actionLabels[action] || action.split('.').at(-1).replaceAll('_', ' ');
@@ -183,8 +193,13 @@ async function recordBilling(row, actorId, action, transaction, details = {}) {
   const link = await D.one('SELECT project_id FROM finance_bill_project_links WHERE billing_id=:id', { id: row.id }, transaction);
   const projectId = link?.project_id || row.document.financeProjectId ||
     (row.quotationId && (await require('../finance/workflow-projects').projectForQuotationId(row.quotationId, transaction))?.id) || null;
+  let clientId = row.clientId;
+  if (action === 'billing.deleted' && !clientId) {
+    const project = projectId && await D.one('SELECT client_id FROM finance_projects WHERE id=:projectId', { projectId }, transaction);
+    clientId = project?.client_id || row.document.clientId || null;
+  }
   await D.audit({ id: actorId }, action, 'billing', row.id, null, {
-    clientId: row.clientId, billingReference: require('./billing').serializeBill(row).reference,
+    clientId, billingReference: require('./billing').serializeBill(row).reference,
     currency: row.document.currency, period: row.period,
     ...(action === 'billing.deleted' ? {
       title: row.document.title, clientName: row.document.clientName, amount: row.document.amountDue ?? row.document.total

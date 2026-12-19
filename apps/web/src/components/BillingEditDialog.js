@@ -53,6 +53,9 @@ export default function BillingEditDialog({ bill, request, onClose, onSaved }) {
     onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
     <h2 id={titleId} className="text-xl font-bold">Edit Bill</h2>
     <p className="mt-1 text-sm text-slate-600">{bill.reference}</p>
+    {(bill.emailSentAt || bill.emailSentTo) && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+      This bill was already sent. Saving updates the bill without sending another email. Use Send to Client to email the revision.
+    </p>}
     <form className="mt-4 grid gap-4" onSubmit={save}>
       <fieldset className="grid gap-4 text-sm font-semibold" disabled={saving}>
         <label className="grid gap-2">Billing title

@@ -82,9 +82,20 @@ test('billing due reminders, expired public links, payment confirmation, and cus
     releaseDelivery();
     const sent = await inProgress;
     assert.equal(sent.status, 200);
-    assert.equal((await sent.json()).statement.sharePath, null);
+    const delivered = (await sent.json()).statement;
+    assert.equal(delivered.sharePath, null);
     assert.equal((await racingEdit).status, 409);
     assert.equal((await patch(draft.id, { version: revised.editVersion, title: 'Too late' })).status, 409);
+    const sentList = await (await request(`?clientId=${client.id}`)).json();
+    assert.equal(sentList.statements[0].canEdit, true);
+    assert.equal(sentList.statements[0].editVersion, delivered.editVersion);
+    const correction = await patch(draft.id, { version: delivered.editVersion, title: 'After delivery', amount: '150', notes: '' });
+    assert.equal(correction.status, 200, await correction.clone().text());
+    const corrected = (await correction.json()).statement;
+    assert.equal(corrected.emailSentAt, delivered.emailSentAt);
+    assert.equal(corrected.emailSentTo, client.clientEmail);
+    assert.equal(corrected.document.amountDue, 150);
+    assert.equal(mailer.mock.callCount(), 1);
     mailer.mock.restore();
 
     const legacy = await BillingStatement.create({
@@ -95,11 +106,34 @@ test('billing due reminders, expired public links, payment confirmation, and cus
     const historyResponse = await fetch(base + `/api/admin/clients/${client.id}/details/history`, { headers });
     assert.equal(historyResponse.status, 200, await historyResponse.clone().text());
     const history = (await historyResponse.json()).entries;
+    const change = history.find(entry => entry.label === delivered.reference + ' edited after sending');
+    assert.equal(change.changedBy, user.name);
+    assert(change.changedAt);
+    assert.deepEqual(change.changes.map(c => [c.field, c.before, c.after]), [
+      ['title', 'Corrected title', 'After delivery'], ['notes', 'Revised details', ''],
+      ['amount', '₱130.50', '₱150.00']
+    ]);
     const events = history.filter(entry => entry.label === 'Billing statement emailed');
     assert.equal(events.length, 2);
     assert(events.some(entry => entry.changedBy === user.name && entry.details.some(detail => detail.value === 'Corrected title')));
     assert(events.some(entry => entry.changedBy === 'Sender unavailable' && entry.details.some(detail => detail.value === 'Earlier bill')));
     assert(events.every(entry => entry.details.some(detail => detail.label === 'Recipient' && detail.value === client.clientEmail)));
+
+    const deletion = await request('/delete', { ids: [draft.id], confirmed: true, remarks: 'Duplicate charge' });
+    assert.equal(deletion.status, 200, await deletion.clone().text());
+    assert.equal(await BillingStatement.findByPk(draft.id), null);
+    const historyUrl = base + `/api/admin/clients/${client.id}/details/history`;
+    const deletedBills = async () => (await (await fetch(historyUrl, { headers })).json()).entries
+      .filter(entry => entry.label === 'Billing statement deleted');
+    const [deleted] = await deletedBills();
+    assert.equal(deleted.changedBy, user.name);
+    assert(deleted.changedAt);
+    assert(deleted.details.some(detail => detail.value === delivered.reference));
+    assert(deleted.details.some(detail => detail.value === 'After delivery'));
+    assert(deleted.details.some(detail => detail.value === '₱150.00'));
+    assert.equal((await request(`/deletion-history/${deleted.id}/remarks`, { remark: 'Confirmed by accounting' })).status, 201);
+    assert.deepEqual((await deletedBills()).map(entry => entry.remarks.map(note => note.text)),
+      [['Duplicate charge', 'Confirmed by accounting']]);
 
     const reminders = await (await request('/payment-reminders')).json();
     assert(reminders.statements.some(row => row.id === ids[0]));

@@ -61,7 +61,7 @@ test('sending a saved statement reviews the client email and submits only on Sen
       current = { ...current, document: { ...current.document, title }, editVersion: 'v2' };
       return respond({ statement: current, message: 'Billing statement updated.' });
     }
-    if (options.method === 'POST') return { ok: true, json: async () => ({ statement: { ...current, emailSentAt: '2026-10-30T08:00:00.000Z', emailSentTo: 'client@example.com' }, message: 'Billing statement submitted to Microsoft 365.' }) };
+    if (options.method === 'POST') return { ok: true, json: async () => ({ statement: { ...current, editVersion: 'sent-v1', emailSentAt: '2026-10-30T08:00:00.000Z', emailSentTo: 'client@example.com' }, message: 'Billing statement submitted to Microsoft 365.' }) };
     return { ok: true, json: async () => url.endsWith('/subscriptions') ? { subscriptions: [] } : { statements: [current], total: 1 } };
   });
   render(<BillingPanel token="test-admin" />);
@@ -82,25 +82,25 @@ test('sending a saved statement reviews the client email and submits only on Sen
   await screen.findByText('Billing statement submitted to Microsoft 365.');
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/billing/9/send'), expect.objectContaining({ method: 'POST', body: JSON.stringify({ recipient: 'client@example.com', cc: 'accounts@example.com, manager@example.com', note: '', previousSentAt: null }) }));
   expect(screen.queryByRole('dialog', { name: 'Send billing statement' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Edit BILL-2026-00009' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit BILL-2026-00009' }));
+  const sentEditor = within(screen.getByRole('dialog', { name: 'Edit Bill' }));
+  expect(sentEditor.getByText(/already sent/)).toBeVisible();
+  fireEvent.change(sentEditor.getByLabelText('Billing title'), { target: { value: 'Final website' } });
+  fireEvent.click(sentEditor.getByRole('button', { name: 'Save Changes' }));
+  expect(await screen.findByText('Final website')).toBeVisible();
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/billing/9'), expect.objectContaining({
+    method: 'PATCH', body: JSON.stringify({ version: 'sent-v1', title: 'Final website' })
+  }));
+  expect(fetch.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1);
 });
 
 test('bulk billing deletion confirms the selection and records remarks in history', async () => {
   HTMLDialogElement.prototype.showModal = jest.fn(function () { this.setAttribute('open', ''); });
   HTMLDialogElement.prototype.close = jest.fn(function () { this.removeAttribute('open'); });
   let rows = [1, 2, 3].map(id => ({ id, reference: `BILL-TEST-${id}`, period: '2026-10', document: { clientName: `Client ${id}`, title: `Project ${id}`, total: 100, currency: 'PHP', dueOn: '2099-11-06' } }));
-  const entries = [];
-  const changedAt = '2026-12-14T13:00:00Z';
   global.fetch = jest.fn(async (url, options = {}) => {
-    if (url.endsWith('/deletion-history?page=1')) return respond({ entries: [...entries], total: entries.length, page: 1, pageSize: 10 });
-    if (url.endsWith('/remarks')) return respond({ remark: { id: 'follow-up', changedAt, changedBy: 'Billing Admin', text: JSON.parse(options.body).remark } });
     if (url.endsWith('/delete')) {
       const body = JSON.parse(options.body);
-      for (const bill of rows.filter(row => body.ids.includes(row.id))) {
-        entries.push({ id: String(bill.id), changedBy: 'Billing Admin', changedAt, label: 'Billing statement deleted',
-          details: [{ label: 'Statement', value: bill.reference }],
-          remarks: [{ id: String(bill.id), changedBy: 'Billing Admin', changedAt, text: body.remarks }] });
-      }
       rows = rows.filter(row => !body.ids.includes(row.id));
       return respond({ deletedIds: body.ids, message: '2 billing statements deleted.' });
     }
@@ -123,13 +123,8 @@ test('bulk billing deletion confirms the selection and records remarks in histor
   await screen.findByRole('checkbox', { name: 'Select BILL-TEST-3' });
   expect(screen.queryByRole('checkbox', { name: 'Select BILL-TEST-1' })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Select BILL-TEST-2' })).not.toBeInTheDocument();
-  const history = within(screen.getByRole('region', { name: 'Billing deletion history' }));
-  const entry = within((await history.findByText('BILL-TEST-1')).closest('article'));
-  expect(entry.getByText('Duplicate request')).toBeVisible();
-  fireEvent.click(entry.getByRole('button', { name: 'Add Remark' }));
-  fireEvent.change(entry.getByLabelText('Remark'), { target: { value: 'Replacement sent' } });
-  fireEvent.click(entry.getByRole('button', { name: 'Save Remark' }));
-  expect(await entry.findByText('Replacement sent')).toBeVisible();
+  expect(screen.queryByText('Billing deletion history')).not.toBeInTheDocument();
+  expect(fetch.mock.calls.some(([url]) => url.includes('/deletion-history'))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Delete BILL-TEST-3' }));
   expect(screen.getByRole('dialog', { name: 'Delete billing statement?' })).toHaveTextContent('BILL-TEST-3');
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -320,4 +315,24 @@ test('bulk selection includes overdue manual bills and excludes bills with recor
  expect(screen.getByRole('button', { name: 'Delete Selected (2)' })).toBeEnabled();
  expect(screen.getAllByRole('button', { name: 'Copy Client Link' })).toHaveLength(1);
  expect(screen.getAllByRole('button', { name: 'Send to Client' })).toHaveLength(1);
+});
+
+test('a previously sent, overdue manual bill opens for editing from the monthly list', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+  const bill = {
+    id: 3, reference: 'BILL-TEST-3', clientId: client.id, period: '2020-12', canEdit: true, editVersion: 'sent',
+    emailSentAt: '2020-12-16T00:00:00Z', emailSentTo: client.clientEmail,
+    document: { clientName: client.clientName, title: 'System enhancements', billingKind: 'manual_project',
+      kind: 'manual', issuedOn: '2020-12-15', dueOn: '2020-12-19', total: 78.02, currency: 'USD' }
+  };
+  global.fetch = jest.fn(async url => respond(url.endsWith('/clients') ? { clients: [client] } : { statements: [bill], total: 1 }));
+  render(<BillingPanel token="test-admin" />);
+  await screen.findByText('Overdue — check payment');
+  const edit = screen.getByRole('button', { name: 'Edit BILL-TEST-3' });
+  expect(edit).toBeEnabled();
+  fireEvent.click(edit);
+  const dialog = within(screen.getByRole('dialog', { name: 'Edit Bill' }));
+  expect(dialog.getByLabelText('Due date')).toHaveValue('2020-12-19');
+  expect(dialog.getByLabelText('Billing title')).toBeEnabled();
 });

@@ -16,7 +16,7 @@ async function deliver(id, { recipient, note, cc, previousSentAt = null, automat
     await require('./record-activity').recordBilling(row, actorId, 'billing.sent', transaction, {
       recipient, title: row.document.title, amount: row.document.amountDue ?? row.document.total
     });
-    return { statement: serializeBill(row), ...delivery };
+    return { statement: { ...serializeBill(row), editVersion: require('./billing-edit').editVersion(row) }, ...delivery };
   });
 }
 

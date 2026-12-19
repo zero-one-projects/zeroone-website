@@ -1,3 +1,4 @@
+import BillingDeletionRemarks from './BillingDeletionRemarks';
 import { useCallback } from 'react';
 import { ActivityFeed, HistorySection } from './ActivityFeed';
 
@@ -24,6 +25,7 @@ export default function ClientDetailsHistory({ clientId, request, token, revisio
   return <HistorySection title="Client details history">
     {open => <ActivityFeed active={open} revision={revision} loadPage={loadPage} saveNote={saveNote}
       activityLabel="Client activity" emptyText="No client activity yet."
+      renderContent={entry => Array.isArray(entry.remarks) && <BillingDeletionRemarks entry={entry} request={request} />}
       token={token} visibilityText="Visible to staff with Client Records access." />}
   </HistorySection>;
 }
