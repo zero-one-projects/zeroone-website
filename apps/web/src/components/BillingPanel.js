@@ -176,6 +176,10 @@ export default function BillingPanel({ token, client = null, sources = [], onPro
     finally { setBusy(false); }
   }
   function onBillingEdited({ statement, message }) {
+    if (month && statement.period !== editingBill.period) {
+      setMonth(statement.period);
+      setPage(1);
+    }
     setStatements(current => current.map(row => row.id === statement.id ? { ...row, ...statement } : row));
     setEditingBill(null);
     setNotice({ text: message });

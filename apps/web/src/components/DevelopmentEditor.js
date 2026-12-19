@@ -38,6 +38,10 @@ export default function DevelopmentEditor({ document, total, onChange, fieldClas
       {features.map((feature, index) => <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4" key={feature.id}>
         <label className="grid gap-2 text-sm font-bold">{index + 1}. Feature<input className={fieldClass} list="development-feature-categories" required={feature.status !== 'excluded'} maxLength={180} value={feature.category} onChange={event => updateFeature(index, { category: event.target.value })} /></label>
         <label className="grid gap-2 text-sm font-bold">Sub feature<input className={fieldClass} required={feature.status !== 'excluded'} maxLength={300} value={feature.title} onChange={event => updateFeature(index, { title: event.target.value })} /></label>
+        {scopeOnly && <label className="grid gap-2 text-sm font-bold">Feature description
+          <textarea className={fieldClass} rows={2} maxLength={5000} value={feature.description || ''}
+            onChange={event => updateFeature(index, { description: event.target.value })} />
+        </label>}
         {(feature.subFeatures || []).map((name, childIndex) => <div className="flex items-end gap-2" key={childIndex}>
           <label className="grid min-w-0 flex-1 gap-2 text-sm font-bold">Sub feature {childIndex + 2}
             <input className={fieldClass} required={feature.status !== 'excluded'} maxLength={300} value={name} onChange={event => updateFeature(index, {

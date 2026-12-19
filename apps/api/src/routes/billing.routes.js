@@ -106,6 +106,12 @@ router.post('/', async (req, res, next) => {
     return next(error);
   }
 });
+router.post('/:id/preview', async (req, res, next) => {
+  try {
+    const bill = await require('../utils/billing-edit').edit(req.params.id, req.body, req.user.sub, { preview: true });
+    return res.type('application/pdf').send(await renderBillingPdf(bill));
+  } catch (error) { return next(error); }
+});
 router.patch('/:id', async (req, res, next) => {
   try { return res.json(await require('../utils/billing-edit').edit(req.params.id, req.body, req.user.sub)); }
   catch (error) { return next(error); }

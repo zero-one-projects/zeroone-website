@@ -22,6 +22,7 @@ function renderBillingPdf({ reference, document: bill }) {
   const nonVat = isNonVatBilling(bill);
   const hasDeduction = bill.advancePayment > 0;
   const items = (bill.items || []).filter(item =>
+    bill.items.length !== 1 || Number(item.quantity) !== 1 || !bill.projectFeatures?.length ||
     bill.billingKind !== 'manual_project' || item.description !== bill.billingTypeLabel
   );
 

@@ -54,8 +54,10 @@ test('custom development offers milestone reminders and external monthly billing
 test('sending a saved statement reviews the client email and submits only on Send Email', async () => {
   const bill = { id: 9, canEdit: true, editVersion: 'v1', reference: 'BILL-2026-00009', period: '2026-10', document: { clientName: 'Example client', clientEmail: 'client@example.com', title: 'Website', total: 100, currency: 'PHP', issuedOn: '2026-10-01', dueOn: '2099-11-06' } };
   HTMLDialogElement.prototype.showModal = jest.fn(function () { this.setAttribute('open', ''); }); HTMLDialogElement.prototype.close = jest.fn(function () { this.removeAttribute('open'); });
+  URL.createObjectURL = jest.fn(() => 'blob:review'); URL.revokeObjectURL = jest.fn();
   let current = bill;
   global.fetch = jest.fn(async (url, options = {}) => {
+    if (url.endsWith('/preview')) return { ok: true, blob: async () => new Blob(['%PDF']) };
     if (options.method === 'PATCH') {
       const { title } = JSON.parse(options.body);
       current = { ...current, document: { ...current.document, title }, editVersion: 'v2' };
@@ -68,7 +70,8 @@ test('sending a saved statement reviews the client email and submits only on Sen
   fireEvent.click(await screen.findByRole('button', { name: 'Edit BILL-2026-00009' }));
   const editor = within(screen.getByRole('dialog', { name: 'Edit Bill' }));
   fireEvent.change(editor.getByLabelText('Billing title'), { target: { value: 'Revised website' } });
-  fireEvent.click(editor.getByRole('button', { name: 'Save Changes' }));
+  fireEvent.click(editor.getByRole('button', { name: 'Review Bill' }));
+  fireEvent.click(await editor.findByRole('button', { name: 'Save Changes' }));
   expect(await screen.findByText('Revised website')).toBeVisible();
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/billing/9'), expect.objectContaining({
     method: 'PATCH', body: JSON.stringify({ version: 'v1', title: 'Revised website' })
@@ -76,7 +79,7 @@ test('sending a saved statement reviews the client email and submits only on Sen
   fireEvent.click(await screen.findByRole('button', { name: 'Send to Client' }));
   expect(screen.getByRole('dialog', { name: 'Send billing statement' })).toHaveTextContent('billing@zerooneitinc.com');
   expect(screen.getByLabelText('Client email')).toHaveValue('client@example.com');
-  expect(fetch.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(0);
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith('/send'))).toHaveLength(0);
   fireEvent.change(screen.getByLabelText('Additional CC (optional)'), { target: { value: 'accounts@example.com, manager@example.com' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send Email' }));
   await screen.findByText('Billing statement submitted to Microsoft 365.');
@@ -86,12 +89,13 @@ test('sending a saved statement reviews the client email and submits only on Sen
   const sentEditor = within(screen.getByRole('dialog', { name: 'Edit Bill' }));
   expect(sentEditor.getByText(/already sent/)).toBeVisible();
   fireEvent.change(sentEditor.getByLabelText('Billing title'), { target: { value: 'Final website' } });
-  fireEvent.click(sentEditor.getByRole('button', { name: 'Save Changes' }));
+  fireEvent.click(sentEditor.getByRole('button', { name: 'Review Bill' }));
+  fireEvent.click(await sentEditor.findByRole('button', { name: 'Save Changes' }));
   expect(await screen.findByText('Final website')).toBeVisible();
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/billing/9'), expect.objectContaining({
     method: 'PATCH', body: JSON.stringify({ version: 'sent-v1', title: 'Final website' })
   }));
-  expect(fetch.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1);
+  expect(fetch.mock.calls.filter(([url]) => url.endsWith('/send'))).toHaveLength(1);
 });
 
 test('bulk billing deletion confirms the selection and records remarks in history', async () => {
@@ -335,4 +339,44 @@ test('a previously sent, overdue manual bill opens for editing from the monthly 
   const dialog = within(screen.getByRole('dialog', { name: 'Edit Bill' }));
   expect(dialog.getByLabelText('Due date')).toHaveValue('2020-12-19');
   expect(dialog.getByLabelText('Billing title')).toBeEnabled();
+});
+
+test('manual bill review preserves the draft and saves only the last reviewed revision', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+  URL.createObjectURL = jest.fn(() => 'blob:review'); URL.revokeObjectURL = jest.fn();
+  const bill = { id: 5, reference: 'BILL-5', period: '2026-12', canEdit: true, canEditAmount: true,
+    canEditCurrency: true, canEditPeriod: true, updatesManualProject: true, editVersion: 'rev',
+    document: { title: 'Manual bill', issuedOn: '2026-12-01', dueOn: '2026-12-20', clientName: 'Customer',
+      items: [{ description: 'Service', quantity: 1, unitPrice: 100 }], currency: 'PHP', total: 100 } };
+  const reviews = [], saves = [];
+  global.fetch = jest.fn(async (url, options = {}) => {
+    if (url.endsWith('/preview')) {
+      reviews.push(options.body);
+      return { ok: true, blob: async () => new Blob(['%PDF']) };
+    }
+    if (options.method === 'PATCH') {
+      saves.push(options.body);
+      return respond({ statement: bill, message: 'Bill revised' });
+    }
+    return respond(url.endsWith('/clients') ? { clients: [] } : { statements: [bill], total: 1 });
+  });
+  render(<BillingPanel token="admin" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit BILL-5' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.queryByText('Save Changes')).toBeNull();
+  fireEvent.change(dialog.getByLabelText('Unit price'), { target: { value: '125' } });
+  fireEvent.change(dialog.getByLabelText('Client name'), { target: { value: 'New customer' } });
+  fireEvent.click(dialog.getByText('Review Bill'));
+  expect(await dialog.findByTitle('Revised billing statement')).toHaveAttribute('src', 'blob:review');
+  expect(saves).toHaveLength(0);
+  fireEvent.click(dialog.getByText('Back to edit'));
+  expect(dialog.getByLabelText('Unit price')).toHaveValue(125);
+  fireEvent.change(dialog.getByLabelText('Notes'), { target: { value: 'Final changes' } });
+  fireEvent.click(dialog.getByText('Review Bill'));
+  fireEvent.click(await dialog.findByText('Save Changes'));
+  await screen.findByText('Bill revised');
+  expect(reviews).toHaveLength(2);
+  expect(saves).toEqual([reviews[1]]);
+  expect(JSON.parse(saves[0])).toMatchObject({ clientName: 'New customer', notes: 'Final changes', items: [{ unitPrice: '125' }] });
 });

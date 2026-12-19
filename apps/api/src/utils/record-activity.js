@@ -111,7 +111,11 @@ function entry({ id, changedAt, changedBy, action, before, after }, changes, { a
   }
   if (action.endsWith('.work_note')) return { ...record, type: 'work_note', note: after.note };
   if (action === 'billing.updated' && after.changes?.length) {
-    const labels = { title: 'Billing title', issuedOn: 'Issue date', dueOn: 'Due date', notes: 'Notes', amount: 'Charge amount' };
+    const labels = { title: 'Billing title', issuedOn: 'Issue date', dueOn: 'Due date', notes: 'Notes', amount: 'Charge amount',
+      clientName: 'Client', clientCompany: 'Company', clientEmail: 'Billing email', clientAddress: 'Address',
+      period: 'Billing month', currency: 'Currency', items: 'Line items', projectFeatures: 'Scope and features',
+      taxRate: 'VAT rate (%)', taxTreatment: 'Tax treatment', advancePayment: 'Deduction', deductionNote: 'Deduction details',
+      paymentInstructions: 'Payment instructions' };
     return { ...record, type: 'field_changes',
       label: `${after.billingReference} edited${after.afterSending ? ' after sending' : ''}`,
       changes: after.changes.map(({ field, before, after: next }) => {

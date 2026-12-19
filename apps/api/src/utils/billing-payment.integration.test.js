@@ -135,6 +135,36 @@ test('billing due reminders, expired public links, payment confirmation, and cus
     assert.deepEqual((await deletedBills()).map(entry => entry.remarks.map(note => note.text)),
       [['Duplicate charge', 'Confirmed by accounting']]);
 
+    const manual = await request('/manual', { clientId: client.id, billingType: 'manual', title: 'Initial project',
+      issuedOn: today, dueOn: today, currency: 'PHP', amount: '100', requestKey: crypto.randomUUID() });
+    assert.equal(manual.status, 201, await manual.clone().text());
+    const { statement: projectBill, projectId } = await manual.json();
+    const lookup = async () => (await (await request(`?clientId=${client.id}`)).json()).statements.find(b => b.id === projectBill.id);
+    const project = () => require('../finance/db').one('SELECT title, contract_value, currency FROM finance_projects WHERE id=:projectId', { projectId });
+    const initial = await lookup();
+    assert(initial.canEditAmount && initial.updatesManualProject);
+    const updates = { version: initial.editVersion, title: 'New scope', currency: 'USD',
+      clientName: 'Updated recipient', clientCompany: 'Company', clientEmail: 'billing@example.test', clientAddress: 'City',
+      projectFeatures: [{ id: 'f1', category: 'Admin', title: 'Reports', status: 'included', description: 'New dashboard' }],
+      items: [{ description: 'First charge', quantity: 2, unitPrice: '60' }, { description: 'Extra work', quantity: 1, unitPrice: 5 }],
+      taxTreatment: 'vat', taxRate: 12, advancePayment: 10, deductionNote: 'Credit', paymentInstructions: 'Bank transfer' };
+    const preview = await request(`/${initial.id}/preview`, updates);
+    assert.equal(preview.status, 200, preview.ok ? '' : await preview.text());
+    const text = async response => require('./pdf-text.test-helper').generatedPdfText(await require('pdf-lib').PDFDocument.load(await response.arrayBuffer()));
+    const previewText = await text(preview);
+    assert.match(previewText, /New dashboard/);
+    assert.match(previewText, /Extra work/);
+    assert.equal((await lookup()).editVersion, initial.editVersion);
+    assert.equal((await project()).title, 'Initial project');
+    const applied = await patch(initial.id, updates);
+    assert.equal(applied.status, 200, await applied.clone().text());
+    assert.equal((await lookup()).document.amountDue, 130);
+    assert.equal((await project()).title, 'New scope');
+    assert.equal(Number((await project()).contract_value), 130);
+    assert.equal((await project()).currency, 'USD');
+    assert.equal(await text(await request(`/${initial.id}/pdf`)), previewText);
+    assert.equal((await patch(initial.id, updates)).status, 409);
+
     const reminders = await (await request('/payment-reminders')).json();
     assert(reminders.statements.some(row => row.id === ids[0]));
     assert(reminders.statements.some(row => row.id === ids[1]));
