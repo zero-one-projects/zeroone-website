@@ -74,7 +74,7 @@ export default function DevelopmentEditor({ document, total, onChange, fieldClas
         'Setup Fee', 'Admin Dashboard', 'Payment Integration', 'Client Dashboard', 'Admin Side', 'Client Side',
         'User Management', 'Booking Management', 'Reports'
       ].map(category => <option key={category} value={category} />)}</datalist>
-      <button type="button" className={`${buttonClass} justify-self-start`} disabled={features.length >= 100} onClick={() => onChange({ projectFeatures: [...features, { id: (window.crypto?.randomUUID?.() || `feature-${Date.now()}-${Math.random().toString(36).slice(2)}`), category: 'Admin Dashboard', title: '', description: '', status: 'included', selected: true, price: pricedFeatures ? '' : 0 }] })}>Add feature / module</button>
+      <button type="button" className={`${buttonClass} justify-self-start`} disabled={features.length >= 100} onClick={() => onChange({ projectFeatures: [...features, { id: (window.crypto?.randomUUID?.() || `feature-${Date.now()}-${Math.random().toString(36).slice(2)}`), category: 'Admin Dashboard', title: '', description: '', status: 'included', selected: true, price: pricedFeatures || scopeOnly ? '' : 0 }] })}>Add feature / module</button>
     </section>}
     {!scopeOnly && <section className="grid gap-4 rounded-lg border border-slate-200 p-4" aria-label="Project payment milestones">
       <h3 className="text-lg font-bold">Payment milestones</h3>

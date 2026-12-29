@@ -35,7 +35,7 @@ function milestoneAmounts(document, total = document.total) {
     return { ...milestone, amount: amount / 100 };
   });
 }
-function validateDevelopment(input) {
+function validateDevelopment(input, { billingPrices = false } = {}) {
   const fail = message => { throw Object.assign(new Error(message), { statusCode: 400 }); };
   const project = !input.quoteType || input.quoteType === 'project';
   const string = (value, label, max, required = true) => {
@@ -71,7 +71,8 @@ function validateDevelopment(input) {
       const subFeatures = feature.subFeatures?.map(name => string(name, 'sub feature', 300, !excluded));
       let price = 0;
       if (feature.status === 'included') {
-        if (supportsFeaturePricing(input)) price = money(feature.price, 'feature price');
+        if (billingPrices) price = money(feature.price === '' ? 0 : feature.price ?? 0, 'feature price');
+        else if (supportsFeaturePricing(input)) price = money(feature.price, 'feature price');
       } else {
         price = money(excluded && feature.price === '' ? 0 : feature.price ?? 0, 'feature price');
       }

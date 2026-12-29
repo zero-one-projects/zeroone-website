@@ -68,3 +68,32 @@ test('upgrade billing filters active projects by client and system type and save
     else delete window.crypto;
   }
 });
+
+test('optional feature prices total in cents and preserve the original flat amount', () => {
+  const options = { clients: [{ id: 'c', clientName: 'Client' }], types: [{ id: 'manual', label: 'Manual Billing' }] };
+  render(<ManualProjectBillForm options={options} clientId="c" />);
+  const change = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  change('Billing type', 'manual');
+  change('Project title', 'Portal');
+  click(/Next: Scope/);
+  for (const title of ['Reports', 'Export', 'Training']) {
+    click(/Add feature/);
+    fireEvent.change(screen.getAllByLabelText('Sub feature').at(-1), { target: { value: title } });
+  }
+  click(/Next: Pricing/);
+  change('Amount due', '90');
+  const toggle = screen.getByLabelText('Price by feature');
+  fireEvent.click(toggle);
+  click(/Next: Review/);
+  expect(screen.getByRole('alert')).toHaveTextContent(/feature prices/);
+  change(/Admin Dashboard.*Reports/, '10.10');
+  change(/Admin Dashboard.*Export/, '5.20');
+  expect(screen.getByLabelText('Amount due')).toHaveValue(15.3);
+  fireEvent.click(toggle);
+  expect(screen.getByLabelText('Amount due')).toHaveValue(90);
+  fireEvent.click(toggle);
+  click(/Next: Review/);
+  expect(screen.getByText(/₱15.30/)).toBeVisible();
+  expect(screen.getByText(/₱10.10/)).toBeVisible();
+});

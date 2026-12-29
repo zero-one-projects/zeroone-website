@@ -85,7 +85,7 @@ async function create(input, actor) {
     if (!client) D.fail('Choose a registered client.');
     const document = createManualBillingDocument({
       clientName: client.clientName, clientEmail: client.clientEmail || '', clientAddress: client.clientAddress || '',
-      title, currency, issuedOn, dueOn: input.dueOn, notes: input.notes, projectFeatures: input.projectFeatures,
+      title, currency, issuedOn, dueOn: input.dueOn, notes: input.notes, projectFeatures: input.projectFeatures, featurePricing: input.featurePricing,
       items: [{ description: type.label, quantity: 1, unitPrice: amount }]
     });
     const requestHash = requestVersion(document, type.id, targetId);

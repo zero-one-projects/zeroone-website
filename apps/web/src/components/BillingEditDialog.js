@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import BillingFeaturePrices, { featureTotal } from './BillingFeaturePrices';
 import DevelopmentEditor from './DevelopmentEditor';
 
 const field = 'w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 font-normal disabled:bg-slate-100';
@@ -47,6 +48,9 @@ export default function BillingEditDialog({ bill, request, onClose, onSaved }) {
 
   function update(values) {
     setError('');
+    if (bill.document.featurePricing && values.projectFeatures) {
+      values.items = [{ ...original.items[0], unitPrice: featureTotal(values.projectFeatures) }];
+    }
     setDraft(current => ({ ...current, ...values }));
   }
   function input(key, label, props = {}) {
@@ -115,14 +119,15 @@ export default function BillingEditDialog({ bill, request, onClose, onSaved }) {
           onChange={update} fieldClass={field} buttonClass={button} />
         <section className={section}>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-base font-bold">Line items</h3>
+            <h3 className="text-base font-bold">{bill.document.featurePricing ? 'Feature prices' : 'Line items'}</h3>
             <label>Currency <select disabled={!bill.canEditCurrency} value={draft.currency} className="rounded-lg border p-2"
               onChange={event => update({ currency: event.target.value, paymentInstructions: event.target.value === original.currency ? original.paymentInstructions : '' })}>
               {(bill.updatesManualProject ? ['PHP','USD'] : ['PHP','USD','EUR','GBP','AUD','CAD','SGD']).map(code => <option key={code}>{code}</option>)}
             </select></label>
           </div>
           {!bill.canEditAmount && <p className="font-normal text-slate-600">This bill uses the linked agreement’s pricing and billing month.</p>}
-          {draft.items.map((item, index) => <div key={index} className="grid grid-cols-2 items-end gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_6rem_9rem_auto]">
+          {bill.document.featurePricing ? <BillingFeaturePrices features={draft.projectFeatures} currency={draft.currency}
+            onChange={update} fieldClass={field} disabled={!bill.canEditAmount} /> : draft.items.map((item, index) => <div key={index} className="grid grid-cols-2 items-end gap-3 rounded-lg bg-slate-50 p-3 sm:grid-cols-[1fr_6rem_9rem_auto]">
             <label className="col-span-2 grid min-w-0 gap-2 sm:col-span-1">Description {index + 1}
               <textarea className={field} rows={2} required maxLength={1000} value={item.description} onChange={e => changeItem(index, 'description', e.target.value)} /></label>
             <label className="grid min-w-0 gap-2">Quantity
@@ -134,7 +139,7 @@ export default function BillingEditDialog({ bill, request, onClose, onSaved }) {
             {bill.canEditAmount && <button type="button" aria-label={`Remove item ${index + 1}`} disabled={draft.items.length === 1} className={button}
               onClick={() => update({ items: draft.items.filter((_, i) => i !== index) })}>Remove</button>}
           </div>)}
-          {bill.canEditAmount && <button type="button" className={button + ' justify-self-start'} disabled={draft.items.length >= 50}
+          {!bill.document.featurePricing && bill.canEditAmount && <button type="button" className={button + ' justify-self-start'} disabled={draft.items.length >= 50}
             onClick={() => update({ items: [...draft.items, { description: '', quantity: '1', unitPrice: '' }] })}>Add item</button>}
           <div className={pair}>
             <label className="grid gap-2">Tax treatment<select className={field} disabled={!bill.canEditAmount} value={draft.taxTreatment}

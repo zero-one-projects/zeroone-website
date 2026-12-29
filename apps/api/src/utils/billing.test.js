@@ -147,3 +147,27 @@ test('USD billing uses the dollar account for defaults and retains custom instru
   const pdf = await require('pdf-lib').PDFDocument.load(await require('./billing-pdf').renderBillingPdf({ reference: 'USD-BILL', document: manual }));
   assert(pdf.getPageCount() >= 1 && pdf.getPageCount() <= 2);
 });
+
+test('manual feature prices reconcile with the single project charge and appear on the PDF only when enabled', async () => {
+  const { createManualBillingDocument } = require('./billing');
+  const input = {
+    clientName: 'Test client', title: 'New features', issuedOn: '2026-12-30', dueOn: '2026-12-30',
+    items: [{ description: 'Manual Billing', quantity: 1, unitPrice: 15.3 }],
+    projectFeatures: ['10.10', '5.20', ''].map((price, i) => ({
+      id: 'f' + i, category: 'Portal', title: 'Feature ' + i, status: 'included', price
+    }))
+  };
+  assert.deepEqual(createManualBillingDocument(input).projectFeatures.map(f => f.price), [0, 0, 0]);
+  input.featurePricing = true;
+  const document = { ...createManualBillingDocument(input), billingKind: 'manual_project', billingTypeLabel: 'Manual Billing' };
+  assert.equal(document.amountDue, 15.3);
+  assert.deepEqual(document.projectFeatures.map(f => f.price), [10.1, 5.2, 0]);
+  const pdf = await require('pdf-lib').PDFDocument.load(await require('./billing-pdf').renderBillingPdf({ reference: 'FEATURES', document }));
+  const text = require('./pdf-text.test-helper').generatedPdfText(pdf);
+  assert.match(text, /₱10\.10 Portal Feature 0 ₱5\.20 Portal Feature 1/);
+  assert.doesNotMatch(text, /Manual Billing/);
+  for (const price of ['9', '-10', '10.101']) {
+    input.projectFeatures[0].price = price;
+    assert.throws(() => createManualBillingDocument(input), /feature price/i);
+  }
+});

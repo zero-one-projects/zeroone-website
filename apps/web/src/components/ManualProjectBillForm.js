@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import BillingFeaturePrices, { featureTotal } from './BillingFeaturePrices';
 import DevelopmentEditor from './DevelopmentEditor';
 import DocumentStepNavigation from './DocumentStepNavigation';
 
@@ -29,6 +30,10 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
   const matchingProjects = currentProjects?.projects?.filter(item => item.model === type?.model) || [];
   const project = matchingProjects.find(item => item.id === form.projectId);
   const currency = project?.currency || form.currency;
+
+  const featurePricing = Boolean(form.featurePricing && form.projectFeatures.length);
+  const amount = featurePricing ? featureTotal(form.projectFeatures) : form.amount;
+  const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency });
 
   useEffect(() => {
     if (!projectClientId) return undefined;
@@ -67,6 +72,11 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
       requestAnimationFrame(() => invalid.isConnected && invalid.reportValidity());
       return false;
     }
+    if (next > 2 && featurePricing && !(Number(amount) > 0 && Number(amount) <= 100000000)) {
+      setStep(2);
+      setError('Enter feature prices totaling between 0.01 and 100,000,000.');
+      return false;
+    }
     return true;
   }
 
@@ -89,7 +99,9 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
       requestKey.current ||= window.crypto.randomUUID();
       const response = await request('/manual', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, currency, requestKey: requestKey.current })
+        body: JSON.stringify({ ...form, currency, amount, featurePricing,
+          projectFeatures: featurePricing ? form.projectFeatures : form.projectFeatures.map(item => ({ ...item, price: 0 })),
+          requestKey: requestKey.current })
       });
       onGenerated(await response.json());
     } catch (failure) {
@@ -158,9 +170,16 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
         </section>
         <section className="quotation-step" data-billing-step="2" hidden={step !== 2} aria-labelledby={headingId + '-pricing'}>
           <h3 id={headingId + '-pricing'} tabIndex={-1} className="font-bold">Pricing &amp; Billing</h3>
+          <label className="flex items-center gap-2 text-sm font-bold">
+            <input type="checkbox" checked={featurePricing} disabled={!form.projectFeatures.length}
+              onChange={event => update({ featurePricing: event.target.checked })} />
+            Price by feature
+          </label>
+          {!form.projectFeatures.length && <p className="text-sm text-slate-600">Add features in Scope &amp; Features to enable individual prices.</p>}
+          {featurePricing && <BillingFeaturePrices features={form.projectFeatures} currency={currency} onChange={update} fieldClass={field} />}
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="grid gap-2 text-sm font-bold">Amount due
-              <input className={field} name="amount" type="number" min="0.01" max="100000000" step="0.01" required value={form.amount} onChange={updateField} />
+              <input className={field} name="amount" type="number" min="0.01" max="100000000" step="0.01" required={!featurePricing} readOnly={featurePricing} value={amount} onChange={updateField} />
             </label>
             <label className="grid gap-2 text-sm font-bold">Currency
               <select className={field} name="currency" value={currency} disabled={Boolean(project)} onChange={updateField}>
@@ -185,9 +204,7 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
             <div><dt className="font-bold">Project title</dt><dd>{form.title}</dd></div>
             <div><dt className="font-bold">Billing type</dt><dd>{type?.label}</dd></div>
             {project && <div><dt className="font-bold">Existing project</dt><dd>{project.title}</dd></div>}
-            <div><dt className="font-bold">Amount due</dt><dd>{new Intl.NumberFormat('en-PH', {
-              style: 'currency', currency
-            }).format(Number(form.amount))}</dd></div>
+            <div><dt className="font-bold">Amount due</dt><dd>{money.format(Number(amount))}</dd></div>
             <div><dt className="font-bold">Billing issue date</dt><dd>{form.issuedOn}</dd></div>
             <div><dt className="font-bold">Payment due date</dt><dd>{form.dueOn}</dd></div>
           </dl>
@@ -195,6 +212,7 @@ export default function ManualProjectBillForm({ request, onGenerated, options, c
             <h4 className="font-bold">Features &amp; Scope of Work</h4>
             <ul className="mt-2 list-disc space-y-2 pl-5">{form.projectFeatures.map(item => <li key={item.id}>
               <strong>{item.category}</strong> · {item.title}
+              {featurePricing && <strong> — {money.format(Number(item.price || 0))}</strong>}
               {!!item.subFeatures?.length && <ul className="list-disc pl-5">{item.subFeatures.map((name, index) =>
                 <li key={index}>{name}</li>)}</ul>}
             </li>)}</ul>

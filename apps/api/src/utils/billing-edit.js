@@ -70,7 +70,7 @@ function historyValue(doc, field) {
   if (field === 'amount') return Number(doc.items[0].amount ?? doc.items[0].unitPrice);
   if (field === 'items') return doc.items.map(i => `${i.description} — ${i.quantity} × ${doc.currency} ${Number(i.unitPrice).toFixed(2)}`).join('\n');
   if (field === 'projectFeatures') return (doc.projectFeatures || []).map(f =>
-    [f.category, f.title, ...(f.subFeatures || []), f.description].filter(Boolean).join('\n')).join('\n\n');
+    [f.category, f.title, doc.featurePricing && doc.currency + ' ' + Number(f.price).toFixed(2), ...(f.subFeatures || []), f.description].filter(Boolean).join('\n')).join('\n\n');
   return doc[field] ?? '';
 }
 

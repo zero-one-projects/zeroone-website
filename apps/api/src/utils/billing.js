@@ -88,10 +88,19 @@ function createManualBillingDocument(input) {
   if (taxTreatment === 'non_vat' && taxRate !== 0) fail('Non-VAT statements cannot include VAT.');
   const taxCents = Math.round(cents * taxRate / 100);
   if (!Number.isSafeInteger(cents + taxCents) || cents <= 0 || cents + taxCents > 100000000000) fail('Enter a positive total up to 1 billion.');
-  const { projectFeatures } = validateDevelopment({ projectFeatures: input.projectFeatures });
+  const billingPrices = input.featurePricing === true;
+  const { projectFeatures } = validateDevelopment({ projectFeatures: input.projectFeatures }, { billingPrices });
+  if (billingPrices) {
+    if (input.billingTypeLabel && items[0].description !== input.billingTypeLabel)
+      fail('Keep the billing type for a feature-priced bill.');
+    const featureCents = (projectFeatures || []).reduce((sum, feature) => sum + Math.round(feature.price * 100), 0);
+    if (items.length !== 1 || items[0].quantity !== 1 || featureCents !== cents || cents > 10000000000)
+      fail('Feature prices must add up to the billing subtotal, up to 100,000,000.');
+  }
   if (projectFeatures?.some(feature => feature.status !== 'included')) fail('Billing scope must contain included features only.');
   return { kind: 'manual', clientName, clientCompany: text('clientCompany', 180), clientEmail: text('clientEmail', 180), clientAddress: text('clientAddress', 1000), title,
     currency, period, issuedOn, dueOn, items, subtotal: cents / 100, taxRate, tax: taxCents / 100, total: (cents + taxCents) / 100, taxTreatment, ...applyBillingDeduction(input, (cents + taxCents) / 100),
+    ...(billingPrices ? { featurePricing: true } : {}),
     ...(projectFeatures?.length ? { projectFeatures } : {}),
     notes: text('notes', 5000), paymentInstructions: billingPaymentInstructions(currency, text('paymentInstructions', 5000)) };
 }
