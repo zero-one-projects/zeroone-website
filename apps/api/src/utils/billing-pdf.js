@@ -72,20 +72,22 @@ function renderBillingPdf({ reference, document: bill }) {
       divider();
       if (bill.projectFeatures?.length) {
         pdf.moveDown(0.35);
+        const featureGap = 0.8;
         if (items.length) {
-          scope(bill.projectFeatures);
+          scope(bill.projectFeatures, undefined, { groupGap: featureGap });
         } else {
           const rows = bill.featurePricing
             ? bill.projectFeatures.map(feature => ({ features: [feature], amount: feature.price }))
             : [{ features: bill.projectFeatures, amount: bill.subtotal ?? bill.total }];
-          for (const row of rows) {
+          for (const [index, row] of rows.entries()) {
+            if (index > 0) pdf.moveDown(featureGap);
             if (pdf.y > pdf.page.height - 100) pdf.addPage();
             const y = pdf.y;
             pdf.x = left + cellWidths[0];
             text(money(row.amount), { align: 'right', width: cellWidths[1] - 5 });
             pdf.x = left;
             pdf.y = y;
-            scope(row.features, undefined, { width: cellWidths[0] - 7 });
+            scope(row.features, undefined, { width: cellWidths[0] - 7, groupGap: featureGap });
           }
         }
       }

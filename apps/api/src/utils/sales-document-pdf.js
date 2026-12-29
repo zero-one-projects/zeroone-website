@@ -54,10 +54,14 @@ function renderSalesDocumentPdf({
         if (pdf.page === page) pdf.y = Math.max(pdf.y, end);
         pdf.x = left;
       };
-      const scope = (features, prices = new Map(), { width } = {}) => {
+      const scope = (features, prices = new Map(), { width, groupGap = 0 } = {}) => {
         const groups = new Set();
         for (const feature of features) {
           if (feature.category && !groups.has(feature.category)) {
+            if (groups.size && groupGap) {
+              pdf.moveDown(groupGap);
+              if (pdf.y > pdf.page.height - 100) pdf.addPage();
+            }
             groups.add(feature.category);
             text(feature.category, { bold: true, width });
           }
